@@ -190,6 +190,11 @@ try {
   await click('[data-dialog=lan-dialog]');
   if (await evaluate("!document.body.hasAttribute('data-static-host')")) {
     assert.equal(await evaluate("document.querySelector('#lan-advanced').open"), false);
+    if (process.env.SIM_TEST_LAN_INVITE === '1') {
+      await waitUntil("!document.querySelector('#lan-host-share').hidden && document.querySelector('#lan-host-qr').naturalWidth > 0 " +
+        "&& new URL(document.querySelector('#lan-host-share-url').value).searchParams.get('lan') === '1'",
+        'Host should get a network URL and QR code before opening a room');
+    }
     await click('#lan-create');
     await waitUntil("!document.querySelector('#lan-lobby').hidden && document.querySelector('#lan-start').disabled && " +
       "document.querySelector('#lan-room').textContent.includes('3 對 3 對戰')", 'Browser competitive room failed');

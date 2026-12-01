@@ -26,6 +26,13 @@
     <button type="button" data-dialog="settings-dialog">設定</button>
   </div>
 </header>
+<main id="file-start" class="shell" hidden>
+  <section class="card">
+    <h1>開啟區網房主頁面</h1>
+    <p>在專案資料夾執行 <code>npm run lan</code>。服務啟動後會開啟房主頁面並顯示區網網址。</p>
+    <p><a href="http://127.0.0.1:8766/?lan=1">開啟本機房主頁面</a> · <a href="https://lee-yuxun.github.io/drone-soccer-simulator/">開啟公開版</a></p>
+  </section>
+</main>
 <main class="shell">
   <section class="cockpit" aria-label="模擬器">
     <header class="statbar">
@@ -241,6 +248,18 @@
       </form>
     </div>
     <div id="lan-room-controls">
+      <section id="lan-host-share" aria-label="房主分享網址" hidden>
+        <div class="room-invite">
+          <img id="lan-host-qr" width="144" height="144" alt="掃描 QR Code 開啟房主頁面">
+          <div class="room-invite-link">
+            <label id="lan-host-network-label" hidden>房主網路 <select id="lan-host-network"></select></label>
+            <label>房主分享網址 <input id="lan-host-share-url" type="text" readonly></label>
+            <button type="button" id="lan-copy-host">複製房主網址</button>
+            <p>同一個 Wi‑Fi 的玩家可先掃描進入。開房後可分享直接入房的連結。</p>
+          </div>
+        </div>
+      </section>
+      <p id="lan-host-hint" hidden>在房主電腦使用 <code>npm run lan</code>，即可產生同一個 Wi‑Fi 可用的分享網址。</p>
       <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
       <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
       <details id="lan-tournament-create">
@@ -309,6 +328,17 @@
     <button type="button" id="compare-goals">比較全場路線</button><button type="button" id="export-json">匯出 JSON</button><button type="button" id="export-goals">匯出 CSV</button></div>
   <div id="goal-list"></div>
 </dialog>
-<script type="module" src="./src/sim/app.js"></script>
+<script>
+if (location.protocol === 'file:') {
+  document.querySelector('.topbar').hidden = true;
+  document.querySelector('main:not(#file-start)').hidden = true;
+  document.getElementById('file-start').hidden = false;
+} else {
+  const app = document.createElement('script');
+  app.type = 'module';
+  app.src = './src/sim/app.js';
+  document.body.append(app);
+}
+</script>
 </body>
 </html>

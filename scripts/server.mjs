@@ -41,15 +41,21 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
+    if (req.method === 'GET' && path === '/lan-addresses') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(lan ? lanUrls(req.socket.localAddress) : []));
+      return;
+    }
     if (lan && req.method === 'GET' && path === '/lan-invite.svg') {
       const address = url.searchParams.get('address');
       const room = url.searchParams.get('room');
-      if (!lanUrls().includes(address) || !(rooms.has(room) || tournaments.get(room))) {
+      if (!lanUrls().includes(address) || (room !== null && !(rooms.has(room) || tournaments.get(room)))) {
         res.writeHead(404).end();
         return;
       }
       const invite = new URL(address);
-      invite.searchParams.set('room', room);
+      if (room !== null) invite.searchParams.set('room', room);
+      else invite.searchParams.set('lan', '1');
       const qr = qrcode(0, 'M');
       qr.addData(invite.href);
       qr.make();

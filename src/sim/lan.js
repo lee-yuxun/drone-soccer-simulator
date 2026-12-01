@@ -53,6 +53,7 @@ export function makeLan(onState, onMessage, options, controls) {
   let renderedEvent;
   let bookmarks = read('tournaments', []);
   const endpointInput = $('lan-server');
+  const dialog = $('lan-dialog');
   const codeInput = $('lan-code');
   const cancelReconnect = $('lan-cancel-reconnect');
   const advanced = $('lan-advanced');
@@ -60,6 +61,8 @@ export function makeLan(onState, onMessage, options, controls) {
   const addressChoice = $('lan-address');
   const inviteInput = $('lan-share-url');
   const qrImage = $('lan-qr');
+  const hostNetwork = $('lan-host-network');
+  const hostLink = $('lan-host-share-url');
   const tournamentForm = $('lan-tournament-form');
   const fixtureChoice = $('lan-fixture');
   const savedChoice = $('lan-tournament-saved');
@@ -78,6 +81,51 @@ export function makeLan(onState, onMessage, options, controls) {
   }
   updateEntry();
   advanced.addEventListener('toggle', updateEntry);
+  function setInviteQr(image, address, room) {
+    image.hidden = !address;
+    if (!address) return;
+    const qr = new URL('/lan-invite.svg', location.origin);
+    qr.searchParams.set('address', address);
+    if (room) qr.searchParams.set('room', room);
+    if (image.src !== qr.href) image.src = qr.href;
+  }
+  function updateHostShare() {
+    const address = hostNetwork.value;
+    $('lan-host-share').hidden = !address;
+    $('lan-host-hint').hidden = Boolean(address);
+    $('lan-host-network-label').hidden = hostNetwork.options.length < 2;
+    hostLink.value = address ? new URL('?lan=1', address).href : '';
+    setInviteQr($('lan-host-qr'), address);
+  }
+  hostNetwork.onchange = updateHostShare;
+  if (!staticHost()) {
+    new MutationObserver(async () => {
+      if (!dialog.open || lobby) return;
+      let addresses = [];
+      try {
+        const reply = await fetch('/lan-addresses');
+        if (reply.ok) {
+          const found = await reply.json();
+          if (Array.isArray(found)) addresses = found;
+        }
+      } catch {}
+      const selected = hostNetwork.value;
+      hostNetwork.replaceChildren(...addresses.map(address => make('option', address, { value: address })));
+      if (addresses.includes(selected)) hostNetwork.value = selected;
+      updateHostShare();
+    }).observe(dialog, { attributeFilter: ['open'] });
+  }
+  async function copyLink(field) {
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status('已複製連結。');
+    } catch {
+      field.focus();
+      field.select();
+      status(document.execCommand?.('copy') ? '已複製連結。' : '已選取連結，請複製後分享。');
+    }
+  }
+  $('lan-copy-host').onclick = () => copyLink(hostLink);
   $('lan-host-form').onsubmit = event => {
     event.preventDefault();
     const value = $('lan-host-url').value.trim();
@@ -145,6 +193,7 @@ export function makeLan(onState, onMessage, options, controls) {
     organizer = false;
     renderedEvent = undefined;
     render();
+    if (!staticHost() && hostNetwork.options.length) updateHostShare();
     onState(null);
   }
   function connect(target, packet) {
@@ -245,13 +294,7 @@ export function makeLan(onState, onMessage, options, controls) {
     link.searchParams.set('room', lobby.room);
     if (!sameServer) link.searchParams.set('server', endpoint);
     inviteInput.value = link.href;
-    qrImage.hidden = !address;
-    if (address) {
-      const qr = new URL('/lan-invite.svg', location.origin);
-      qr.searchParams.set('address', address);
-      qr.searchParams.set('room', lobby.room);
-      if (qrImage.src !== qr.href) qrImage.src = qr.href;
-    }
+    setInviteQr(qrImage, address, lobby.room);
     $('lan-share-copy').textContent = address ? '請玩家連上同一個 Wi‑Fi，再掃描或開啟連結。' :
       '分享連結即可加入。區網 QR Code 可從房主電腦使用 npm run lan 開房取得。';
   }
@@ -304,6 +347,7 @@ export function makeLan(onState, onMessage, options, controls) {
       share.open = host;
       $('lan-match-settings').open = false;
       addressChoice.replaceChildren(...shareAddresses.map(address => make('option', address, { value: address })));
+      if (shareAddresses.includes(hostNetwork.value)) addressChoice.value = hostNetwork.value;
       $('lan-address-label').hidden = shareAddresses.length < 2;
       updateInvite();
     }
@@ -341,17 +385,7 @@ export function makeLan(onState, onMessage, options, controls) {
     const room = codeInput.value.trim().toUpperCase();
     if (roomCode.test(room)) enter({ type: 'join', room });
   };
-  $('lan-invite').onclick = async () => {
-    if (!lobby) return;
-    try {
-      await navigator.clipboard.writeText(inviteInput.value);
-      status('已複製邀請連結。');
-    } catch {
-      inviteInput.focus();
-      inviteInput.select();
-      status(document.execCommand?.('copy') ? '已複製邀請連結。' : '已選取邀請連結，請複製後分享。');
-    }
-  };
+  $('lan-invite').onclick = () => { if (lobby) copyLink(inviteInput); };
   $('lan-watch').onclick = () => send({ type: 'seat', team: null });
   $('lan-ready').onclick = () => send({ type: 'ready' });
   $('lan-start').onclick = () => send({ type: 'start', ...options() });
@@ -372,7 +406,6 @@ export function makeLan(onState, onMessage, options, controls) {
     get latency() { return latency; },
     restore() {
       const old = savedSession();
-      const dialog = $('lan-dialog');
       if (query.has('lan') || codeInput.value) {
         const page = new URL(location.href);
         for (const key of ['lan', 'room', 'server']) page.searchParams.delete(key);

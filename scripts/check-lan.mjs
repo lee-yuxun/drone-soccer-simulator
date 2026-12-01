@@ -35,9 +35,14 @@ async function match(size) {
   const room = await host.wait('joined');
   if (competitive && checkInvite) {
     assert.ok(room.lanUrls.length, 'LAN startup should advertise a network address');
+    const discovery = await fetch(new URL('/lan-addresses', room.lanUrls[0]));
+    const addresses = await discovery.json();
+    assert.equal(addresses[0], room.lanUrls[0]);
+    assert.deepEqual([...addresses].sort(), [...room.lanUrls].sort());
     const url = new URL('/lan-invite.svg', room.lanUrls[0]);
-    url.searchParams.set('room', room.room);
     url.searchParams.set('address', room.lanUrls[0]);
+    assert.match(await (await fetch(url)).text(), /^<svg[\s>]/);
+    url.searchParams.set('room', room.room);
     const response = await fetch(url);
     assert.equal(response.status, 200);
     assert.match(response.headers.get('content-type'), /^image\/svg\+xml/);
