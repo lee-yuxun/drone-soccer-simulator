@@ -164,11 +164,31 @@ try {
   await select('camera-p2', 'goal');
   assert.equal(await evaluate("document.querySelector('#camera').value"), 'follow');
   await waitUntil("document.getElementById('time-label').textContent.includes('SET 1')", 'Versus whistle did not fire');
-  await tap('KeyM', 'm', 77);
-  await key('KeyI', 'i', 73, 'keyDown');
+  await click('[data-dialog=settings-dialog]');
+  await click('details:has(#key-settings-p2) summary');
+  const p2Keys = '#key-settings-p2 button';
+  await click(p2Keys);
+  await tap('KeyW', 'w', 87);
+  assert.match(await evaluate("document.querySelector('#key-settings-p2-status').textContent"), /保留鍵/);
+  await click(p2Keys);
+  await tap('Digit8', '8', 56);
+  await click(p2Keys);
+  await tap('Escape', 'Escape', 27);
+  assert.equal(await evaluate("document.querySelector('#key-settings-p2 button').textContent"), '8');
+  await click('#key-settings-p2 label:nth-child(9) button');
+  await tap('Digit9', '9', 57);
+  assert.equal(await evaluate("JSON.parse(localStorage.getItem('drone-soccer:controls')).keysP2[8]"), 'Digit9');
+  await click('#settings-dialog [data-close]');
+  await waitUntil("document.querySelector('#arm-p2').textContent.includes('（9）')", 'Player 2 action key hint did not update');
+  await tap('Digit9', '9', 57);
+  await key('Digit8', '8', 56, 'keyDown');
   await waitUntil("parseFloat(document.getElementById('shared-status').textContent.split('高度 ')[1]) > .65 && " +
-    "document.getElementById('altitude').textContent === '0.10'", 'Player 2 did not fly independently');
-  await key('KeyI', 'i', 73, 'keyUp');
+    "document.getElementById('altitude').textContent === '0.10'", 'Player 2 did not fly independently with custom keys');
+  await key('Digit8', '8', 56, 'keyUp');
+  await click('[data-dialog=settings-dialog]');
+  await click('#reset-keys-p2');
+  assert.equal(await evaluate("document.querySelector('#key-settings-p2 button').textContent"), 'I');
+  await click('#settings-dialog [data-close]');
   await tap('KeyZ', 'z', 90);
   await waitUntil("document.getElementById('time-label').textContent.includes('SET 1')", 'Reset versus did not restart');
   await evaluate(`
@@ -220,6 +240,16 @@ try {
     await click('#lan-create');
     await waitUntil("!document.querySelector('#lan-lobby').hidden && document.querySelector('#lan-start').disabled && " +
       "document.querySelector('#lan-room').textContent.includes('3 對 3 對戰')", 'Browser competitive room failed');
+    await waitUntil("!document.querySelector('#lan-ai-setting').hidden && document.querySelector('#lan-fill-ai').checked && " +
+      "document.querySelector('#lan-ai-status').textContent.includes('6 席')", 'New room should offer AI fill');
+    await click('#seats button');
+    await waitUntil("!document.querySelector('#lan-ready').disabled", 'Host could not take a seat');
+    await click('#lan-ready');
+    await waitUntil("!document.querySelector('#lan-start').disabled && document.querySelector('#lan-ai-status').textContent.includes('5 席')",
+      'One ready pilot should be able to start with five AI');
+    await click('#lan-fill-ai');
+    await waitUntil("document.querySelector('#lan-start').disabled && document.querySelector('#lan-ai-status').textContent.includes('六名')",
+      'Turning AI off should require six human pilots');
     if (process.env.SIM_TEST_LAN_INVITE === '1') {
       await waitUntil("!document.querySelector('#lan-qr').hidden && document.querySelector('#lan-qr').naturalWidth > 0",
         'Host should get a scannable room QR code');

@@ -129,6 +129,7 @@ function roomListing(room) {
 }
 const lobby = room => {
   const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
+    fillAI: room.fillAI === true,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
     tournament: room.record?.event ?? null, nextFixture: room.nextFixture, currentFixture: room.currentFixture,
     members: [...room.members.values()].map(publicSeat) };
@@ -218,7 +219,7 @@ function handle(socket, msg) {
       return addPlayer(socket, room, token);
     }
     const competitive = msg.competitive === true;
-    const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive,
+    const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive, fillAI: true,
       members: new Map(), created: Date.now() };
     rooms.set(room.code, room);
     return addPlayer(socket, room);
@@ -281,10 +282,18 @@ function handle(socket, msg) {
     case 'ready':
       if (!running && !room.currentFixture && player.team != null) { player.ready = !player.ready; lobby(room); }
       break;
+    case 'fill-ai':
+      if (player.id === room.hostId && room.competitive && !room.record && !running && typeof msg.enabled === 'boolean') {
+        room.fillAI = msg.enabled;
+        lobby(room);
+      }
+      break;
     case 'start': {
       if (player.id !== room.hostId || running || room.currentFixture || (room.record && room.nextFixture === null)) return;
       const roster = [...room.members.values()].filter(member => member.socket && member.team != null);
-      if (room.competitive && roster.length !== 6) return error(socket, '3 對 3 對戰需六名線上飛手就位。');
+      if (room.competitive && !room.fillAI && roster.length !== room.size * 2) {
+        return error(socket, '3 對 3 對戰需六名線上飛手就位。');
+      }
       if (!roster.length || roster.some(member => !member.ready)) return error(socket, '至少一名飛手入席，且所有已入席的線上飛手都須準備。');
       const profileId = Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;

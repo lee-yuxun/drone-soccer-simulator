@@ -72,6 +72,8 @@ async function match(size) {
   await host.wait('lobby', data => data.members.some(seat => seat.id===ids[0].id && seat.role==='striker'));
   if (competitive) {
     host.send({type:'size',size:5});
+    host.send({type:'fill-ai',enabled:false});
+    await host.wait('lobby', data => data.fillAI === false && data.size === 3);
     host.send({type:'start'});
     assert.match((await host.wait('error')).message,/六名/);
   }
@@ -184,6 +186,34 @@ async function match(size) {
   for (const client of [...players,spectator,restored]) client.socket.close();
   console.log(size+'v'+size+': '+(size*2)+' active clients + spectator, unique seat locks, ready, authoritative takeoff sync, reconnect, goal and trajectory.');
 }
+async function matchWithAI() {
+  const host = await connect();
+  const guest = await connect();
+  host.send({type:'create',size:3,competitive:true});
+  const room = await host.wait('joined');
+  guest.send({type:'join',room:room.room,intent:'play'});
+  const player = await guest.wait('joined');
+  assert.equal((await guest.wait('lobby', data => data.members.some(seat=>seat.id===player.id))).fillAI, true);
+  guest.send({type:'fill-ai',enabled:false});
+  guest.send({type:'seat',team:1,role:'striker'});
+  assert.equal((await guest.wait('lobby', data => data.members.some(seat=>seat.id===player.id && seat.team===1))).fillAI, true);
+  host.send({type:'seat',team:0,role:'striker'});
+  host.send({type:'ready'});
+  await host.wait('lobby', data => data.members.some(seat=>seat.id===room.id && seat.ready));
+  host.send({type:'start'});
+  assert.match((await host.wait('error')).message,/準備/);
+  guest.send({type:'ready'});
+  await host.wait('lobby', data => data.members.filter(seat=>seat.ready).length===2);
+  host.send({type:'start'});
+  const { state } = await guest.wait('state', packet => packet.state.phase==='playing');
+  assert.equal(state.drones.length, 6);
+  assert.equal(state.drones.filter(drone=>drone.ai).length, 4);
+  assert.ok([room.id, player.id].every(id => state.drones.some(drone=>drone.id===id && !drone.ai)));
+  await guest.wait('state', packet => packet.state.drones.some(drone=>drone.ai && drone.p.y > .6));
+  host.socket.close();
+  guest.socket.close();
+  console.log('3v3 with AI: host-only setting, readiness gate, two human pilots, four AI pilots in flight.');
+}
 try {
   if (origin) {
     const rejected = new WebSocket(connectUrl, { origin: 'https://foreign-origin.invalid', handshakeTimeout: 5000 });
@@ -197,6 +227,7 @@ try {
   }
   await match(3);
   await match(5);
+  await matchWithAI();
 } finally {
   for (const client of clients) client.socket.close();
 }

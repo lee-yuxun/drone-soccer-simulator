@@ -1,5 +1,5 @@
-import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys } from './browser.js';
-import { controlDefaults, courseDefaults, field, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
+import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
+import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
 import { padBindings, padInstruction, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
@@ -329,7 +329,9 @@ function updateHud(now) {
     setText($('altitude-p2'), partner.p.y.toFixed(2));
     setText($('speed-p2'), Math.hypot(...Object.values(partner.v)).toFixed(2));
     setText($('collisions-p2'), partner.collisions);
-    setText($('arm-p2'), partner.armed ? '玩家 2 上鎖（M）' : '玩家 2 解鎖（M）');
+    setText($('arm-p2'), '玩家 2 ' + (partner.armed ? '上鎖' : '解鎖') + '（' + humanKey(controls.keysP2[8]) + '）');
+    setText($('turtle-p2'), '玩家 2 翻正（' + humanKey(controls.keysP2[9]) + '）');
+    setText($('stop-p2'), '玩家 2 停槳（' + humanKey(controls.keysP2[10]) + '）');
     $('arm-p2').disabled = !partner.active || partner.flipped || Boolean(partner.recovering) ||
       ['break', 'finished'].includes(state.phase) || replay.active;
     $('turtle-p2').disabled = !partner.active || !partner.flipped || replay.active;
@@ -557,7 +559,11 @@ function openDialog(id) {
     round.value = round.disabled ? '180' : String(options.setSeconds);
     updateMatchHelp();
   }
-  if (id === 'settings-dialog') input.keyButtons($('key-settings'));
+  if (id === 'settings-dialog') {
+    input.keyButtons($('key-settings'));
+    input.keyButtons($('key-settings-p2'), $('key-settings-p2-status'));
+    setText($('key-settings-p2-status'), '');
+  }
   if (id === 'controller-dialog' && !popup.open) {
     $('pad-player-label').hidden = !isShared();
     $('pad-player').value = '1';
@@ -568,8 +574,9 @@ function openDialog(id) {
     updateControllerPanel();
   }
   if (id === 'controls-dialog') table($('quick-keys'), [], [
-    ...labelKeys.map((label, i) => [label, humanKey(controls.keys[i])]),
+    ...labelKeys.map((label, i) => [label, humanKey((isShared() ? firstPilotKeys : controls.keys)[i])]),
     ['解鎖／鎖定馬達', 'Space'], ['翻正', 'T'], ['重設', 'Z'], ['切換視角', 'C'], ['停槳', 'X'],
+    ...(isShared() ? secondKeyLabels.map((label, i) => ['玩家 2 · ' + label, humanKey(controls.keysP2[i])]) : []),
   ]);
   if (id === 'records-dialog') renderRecords();
   if (id === 'replay-dialog') { if (mode === 'lan') lan.requestSummary(); renderGoals(); }
@@ -603,6 +610,11 @@ $('match-start-form').onsubmit = event => {
 };
 $('pause-dialog').addEventListener('close', () => { if (!replay.active) local.paused = false; });
 $('settings-dialog').addEventListener('close', () => input.cancel());
+$('reset-keys-p2').onclick = () => {
+  input.resetSecondKeys();
+  input.keyButtons($('key-settings-p2'), $('key-settings-p2-status'));
+  setText($('key-settings-p2-status'), '已還原玩家 2 的預設鍵位。');
+};
 $('controller-dialog').addEventListener('close', () => input.cancel());
 for (const id of ['arm', 'reset', 'turtle', 'stop', 'pause']) $(id).onclick = () => { action(id); $(id).blur(); };
 $('restart-run').onclick = () => { $('pause-dialog').close(); openMode(mode); };

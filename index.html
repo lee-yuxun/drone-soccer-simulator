@@ -100,9 +100,9 @@
     </div>
     <div class="shared-hud" id="shared-hud" hidden>
       <span id="shared-status"></span>
-      <button type="button" id="arm-p2">玩家 2 解鎖（M）</button>
-      <button type="button" id="turtle-p2">玩家 2 翻正（B）</button>
-      <button type="button" id="stop-p2">玩家 2 停槳（N）</button>
+      <button type="button" id="arm-p2">玩家 2 解鎖</button>
+      <button type="button" id="turtle-p2">玩家 2 翻正</button>
+      <button type="button" id="stop-p2">玩家 2 停槳</button>
       <small id="shared-pads"></small>
       <small>I／K 升降 · J／L 轉向 · U／O 前後 · Y／P 左右</small>
     </div>
@@ -187,6 +187,13 @@
     <div id="flight-settings"></div>
     <div class="settings-device"><div><strong>遙控器與手把</strong><p>連接 ELRS 或遊戲手把後，校正四個軸的方向。</p></div><button type="button" data-dialog="controller-dialog">連接與校正</button></div>
     <details><summary>自訂鍵盤按鍵</summary><div id="key-settings" class="form-grid"></div></details>
+    <details>
+      <summary>玩家 2 鍵盤按鍵（同機雙人）</summary>
+      <p>點選要更改的按鍵，再按下新鍵。可按 Esc 取消。玩家 1 的同機鍵位與全場快捷鍵為保留鍵。</p>
+      <div id="key-settings-p2" class="form-grid"></div>
+      <p id="key-settings-p2-status" role="status"></p>
+      <button type="button" id="reset-keys-p2">還原玩家 2 預設鍵位</button>
+    </details>
   </section>
   <section class="settings-panel" id="settings-media" hidden><div id="sound-settings" class="form-grid"></div><button type="button" id="test-sound">試聽進球音效</button></section>
   <section class="settings-panel" id="settings-course" hidden><p>調整訓練的過關門檻與提示。</p><div id="teacher-settings" class="form-grid"></div></section>
@@ -350,6 +357,8 @@
       </div>
     </details>
     <div id="seats" class="seats"></div>
+    <p id="lan-ai-setting" hidden><label><input type="checkbox" id="lan-fill-ai"> 開賽時由 AI 補空位</label></p>
+    <p id="lan-ai-status" aria-live="polite"></p>
     <details id="lan-match-settings" hidden><summary>比賽設定</summary><div id="room-options" class="form-grid"></div></details>
     <div class="button-row"><button type="button" id="lan-watch">觀戰席</button><button type="button" id="lan-ready">準備</button><button type="button" id="lan-start" class="primary">開始比賽</button><button type="button" id="lan-return" hidden>返回比賽</button><button type="button" id="lan-leave">離開房間</button></div>
   </section>

@@ -23,6 +23,7 @@ export const controlDefaults = Object.freeze({
   stabilize: true, quality: 'medium', shake: true, volume: .55, effects: .8, muted: false, sound: 'horn',
   stickMode: 2, deadzone: .08, axes: [0, 1, 2, 3], reverse: [false, false, false, false],
   centers: [0, 0, 0, 0], keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'],
+  keysP2: ['KeyI', 'KeyK', 'KeyJ', 'KeyL', 'KeyU', 'KeyO', 'KeyY', 'KeyP', 'KeyM', 'KeyB', 'KeyN'],
 });
 export const courseDefaults = Object.freeze({ pass: 92, collisionPenalty: 2, timeScale: 1, hints: true });
 
@@ -31,6 +32,5 @@ export const goalAt = (x, direction = Math.sign(x), y = 2, z = 0) =>
 export const standardGoals = length => [goalAt(1 - length / 2, -1), goalAt(length / 2 - 1, 1)];
 
 export const firstPilotKeys = controlDefaults.keys;
-export const secondPilotKeys = ['KeyI', 'KeyK', 'KeyJ', 'KeyL', 'KeyU', 'KeyO', 'KeyY', 'KeyP'];
-export const secondPilotActions = { KeyM: 'arm', KeyN: 'stop', KeyB: 'turtle' };
+export const secondPilotActions = ['arm', 'turtle', 'stop'];
 export const secondPilotId = 'pilot-2';

@@ -1,5 +1,5 @@
 import { clamp, neutral } from './flight.js';
-import { firstPilotKeys, secondPilotActions, secondPilotKeys } from './config.js';
+import { controlDefaults, firstPilotKeys, secondPilotActions } from './config.js';
 import { padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
 
 export const $ = id => document.getElementById(id);
@@ -30,8 +30,9 @@ export function download(name, content, type) {
 export const csv = rows => '\uFEFF' + rows.map(row => row.map(value =>
   '"' + String(value ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
 export const labelKeys = ['升高', '下降', '左偏航', '右偏航', '前進', '後退', '左平移', '右平移'];
+export const secondKeyLabels = [...labelKeys, '解鎖／上鎖馬達', '翻正', '停槳'];
 export const humanKey = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[key] ??
-  key.replace(/^Key|^Digit/, '');
+  key.replace(/^Key|^Digit/, '').replace(/^Numpad/, '數字鍵 ');
 
 export function makeInput(settings, action, save) {
   const held = new Set();
@@ -106,7 +107,6 @@ export function makeInput(settings, action, save) {
   const assignedPads = [null, null];
   const previousButtons = [[], []];
   let calibrationPlayer = 0;
-  let labels = null;
   let shared = false;
   const profiles = settings.padProfiles ??= {};
   const legacyMapping = settings.axes.join(',') !== '0,1,2,3' || settings.reverse.some(Boolean) ||
@@ -140,6 +140,14 @@ export function makeInput(settings, action, save) {
     return true;
   }
   const shortcuts = { Space: 'arm', KeyT: 'turtle', KeyZ: 'reset', Escape: 'pause', KeyC: 'camera', KeyX: 'stop' };
+  const reserved = /^(?:Tab|Enter|Backspace|Delete|ContextMenu|CapsLock|Shift|Control|Alt|Meta|Fn|F\d)/;
+  const keysP2 = settings.keysP2;
+  function cancelKeyBinding() {
+    if (!awaiting) return;
+    const { keys, index, node } = awaiting;
+    awaiting = undefined;
+    node.textContent = humanKey(keys[index]);
+  }
   const formFocused = event => /INPUT|SELECT|TEXTAREA/.test(event.target.tagName) || event.target.isContentEditable;
   const clear = () => { held.clear(); clearTouch(); };
   window.addEventListener('blur', clear);
@@ -149,24 +157,30 @@ export function makeInput(settings, action, save) {
   document.addEventListener('keydown', event => {
     if (awaiting) {
       event.preventDefault();
-      const { index, node } = awaiting;
-      awaiting = undefined;
-      if (event.code !== 'Escape' && !shortcuts[event.code]) {
-        const duplicate = settings.keys.indexOf(event.code);
-        if (duplicate !== -1) settings.keys[duplicate] = settings.keys[index];
-        settings.keys[index] = event.code;
+      if (event.repeat) return;
+      const { keys, index, node, labels, status } = awaiting;
+      cancelKeyBinding();
+      if (event.code === 'Escape') return;
+      if (!event.code || event.code === 'Unidentified' || shortcuts[event.code] ||
+          (status && (firstPilotKeys.includes(event.code) || reserved.test(event.code) || event.ctrlKey || event.metaKey || event.altKey))) {
+        if (status) status.textContent = '這是保留鍵，請重新選擇。';
+      } else {
+        const duplicate = keys.indexOf(event.code);
+        if (duplicate !== -1) keys[duplicate] = keys[index];
+        keys[index] = event.code;
+        labels.forEach((label, i) => { label.textContent = humanKey(keys[i]); });
+        if (status) status.textContent = secondKeyLabels[index] + '已設為 ' + humanKey(event.code) + '。';
         save();
       }
-      labels?.forEach((label, i) => { label.textContent = humanKey(settings.keys[i]); });
       node.blur();
       return;
     }
     if (document.querySelector('dialog[open]') || formFocused(event) ||
         (event.code === 'Space' && event.target.tagName === 'BUTTON')) return;
     const shortcut = shortcuts[event.code];
-    const secondary = shared && secondPilotActions[event.code];
+    const secondary = shared && secondPilotActions[keysP2.indexOf(event.code) - labelKeys.length];
     const keys = shared ? firstPilotKeys : settings.keys;
-    if (!shortcut && !secondary && !keys.includes(event.code) && !(shared && secondPilotKeys.includes(event.code))) return;
+    if (!shortcut && !secondary && !keys.includes(event.code) && !(shared && keysP2.includes(event.code))) return;
     event.preventDefault();
     if (shortcut || secondary) {
       if (!event.repeat) action(shortcut || secondary, secondary ? 2 : 1);
@@ -258,7 +272,7 @@ export function makeInput(settings, action, save) {
   }
   function secondaryInput(blocked) {
     if (!shared || blocked) return neutral();
-    const keyValues = keyboard(secondPilotKeys);
+    const keyValues = keyboard(keysP2);
     const alternate = touchInput(1) ?? padValues(profileFor(assignedPads[1]), assignedPads[1]?.axes ?? []);
     return Object.fromEntries(Object.keys(keyValues).map(axis => [axis, keyValues[axis] || alternate[axis]]));
   }
@@ -319,7 +333,7 @@ export function makeInput(settings, action, save) {
       detecting = { axis, baseline: [...currentPad.axes], onDetect };
       return true;
     },
-    cancel() { awaiting = undefined; detecting = undefined; calibration = undefined; },
+    cancel() { cancelKeyBinding(); detecting = undefined; calibration = undefined; },
     editProfile,
     saveProfile,
     center() {
@@ -334,12 +348,19 @@ export function makeInput(settings, action, save) {
       delete profiles[legacyProfileKey(currentPad)];
       save();
     },
-    keyButtons(container) {
-      labels = [];
-      container.replaceChildren(...labelKeys.map((text, index) => {
-        const rebind = button(humanKey(settings.keys[index]), () => {
-          labels.forEach((label, i) => { label.textContent = humanKey(settings.keys[i]); });
-          awaiting = { index, node: rebind };
+    resetSecondKeys() {
+      cancelKeyBinding();
+      keysP2.splice(0, keysP2.length, ...controlDefaults.keysP2);
+      save();
+    },
+    keyButtons(container, status) {
+      const keys = status ? keysP2 : settings.keys;
+      const labels = [];
+      container.replaceChildren(...(status ? secondKeyLabels : labelKeys).map((text, index) => {
+        const rebind = button(humanKey(keys[index]), () => {
+          cancelKeyBinding();
+          if (status) status.textContent = '';
+          awaiting = { keys, index, node: rebind, labels, status };
           rebind.textContent = '按下新按鍵';
         });
         labels.push(rebind);

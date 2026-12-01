@@ -68,6 +68,7 @@ export function makeLan(onState, onMessage, options, controls) {
   const hostLink = $('lan-host-share-url');
   const directory = $('lan-directory');
   const directoryStatus = $('lan-directory-status');
+  const fillAIControl = $('lan-fill-ai');
   const tournamentForm = $('lan-tournament-form');
   const fixtureChoice = $('lan-fixture');
   const savedChoice = $('lan-tournament-saved');
@@ -406,7 +407,9 @@ export function makeLan(onState, onMessage, options, controls) {
     const locked = lobby.running || Boolean(lobby.currentFixture) || Boolean(event && !fixture);
     const signedIn = lobby.members.filter(seat => seat.online && seat.team !== null);
     const ready = signedIn.filter(seat => seat.ready).length;
-    const enoughPlayers = lobby.competitive ? ready === 6 : ready > 0 && ready === signedIn.length;
+    const fillAI = lobby.fillAI === true && !event;
+    const aiSeats = lobby.size * 2 - signedIn.length;
+    const enoughPlayers = ready > 0 && ready === signedIn.length && (fillAI || !lobby.competitive || aiSeats === 0);
     $('lan-room').textContent = '房間 ' + lobby.room + ' · ' + lobby.size + ' 對 ' + lobby.size +
       (lobby.competitive ? ' 對戰' : ' 練習') + ' · 已準備 ' + ready + '/' + (lobby.size * 2);
     if (shareRoom !== lobby.room) {
@@ -425,6 +428,12 @@ export function makeLan(onState, onMessage, options, controls) {
     $('lan-start').hidden = !host;
     $('lan-start').textContent = event ? '開始這場賽事' : '開始比賽';
     $('lan-start').disabled = !online || locked || !enoughPlayers;
+    $('lan-ai-setting').hidden = !host || Boolean(event) || !lobby.competitive || typeof lobby.fillAI !== 'boolean';
+    fillAIControl.checked = fillAI;
+    fillAIControl.disabled = !online || locked;
+    $('lan-ai-status').textContent = locked ? '' : fillAI ?
+      '開賽時由 AI 補 ' + aiSeats + ' 席。至少一名飛手入席，所有線上飛手都須準備。' :
+      lobby.competitive ? '六名線上飛手都須入席並準備。' : '';
     $('lan-return').hidden = !lobby.hasMatch;
     $('lan-match-settings').hidden = !host;
     for (const input of $('room-options').querySelectorAll('select')) input.disabled = !online || locked;
@@ -456,6 +465,7 @@ export function makeLan(onState, onMessage, options, controls) {
   $('lan-watch').onclick = () => send({ type: 'seat', team: null });
   $('lan-ready').onclick = () => send({ type: 'ready' });
   $('lan-start').onclick = () => send({ type: 'start', ...options() });
+  fillAIControl.onchange = () => send({ type: 'fill-ai', enabled: fillAIControl.checked });
   function leaveRoom() {
     send({ type: 'leave' });
     const socket = client;
