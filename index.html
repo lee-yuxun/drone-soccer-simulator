@@ -254,16 +254,24 @@
   <button type="button" class="primary" id="confirm-check" disabled>確認完成巡檢</button>
 </dialog>
 <dialog id="lan-dialog">
-  <div class="dialog-head"><h2>區網對戰</h2><button type="button" data-close>關閉</button></div>
+  <div class="dialog-head"><h2>區網對戰</h2><button type="button" data-close aria-label="返回模擬器">返回</button></div>
   <div id="lan-status" role="status"></div>
   <button type="button" id="lan-cancel-reconnect" hidden>取消重連</button>
   <section id="lan-entry">
     <div id="lan-public-help" hidden>
-      <p>房主在電腦執行 <code>npm run lan</code>。其他玩家連上同一個 Wi‑Fi，掃描房主頁面的 QR Code 或開啟分享網址，即可查看區網房間。<a href="https://github.com/lee-yuxun/drone-soccer-simulator#同一區網對戰">房主首次設定</a></p>
+      <h3>加入比賽或觀戰</h3>
+      <p>連上與房主相同的 Wi‑Fi，再掃描房主的 QR Code 或貼上分享網址。</p>
       <form id="lan-host-form" class="room-form">
         <label>房主分享的網址 <input id="lan-host-url" type="text" inputmode="url" maxlength="256" placeholder="http://192.168.1.10:8766/" spellcheck="false" required></label>
         <button type="submit" class="primary">開啟房主頁面</button>
       </form>
+      <details id="lan-host-setup">
+        <summary>我要在這台電腦開房</summary>
+        <p>下載並解壓房主程式。Mac 可雙擊「開啟區網對戰.command」，也可在專案資料夾使用終端機。首次使用需安裝 Node.js LTS。</p>
+        <p><a href="https://github.com/lee-yuxun/drone-soccer-simulator/archive/refs/heads/main.zip">下載房主程式</a> · <a href="https://nodejs.org/en/download">安裝 Node.js LTS</a> · <a href="https://github.com/lee-yuxun/drone-soccer-simulator#同一區網對戰">房主設定步驟</a></p>
+        <p>服務啟動後會自動開啟房主頁面。若已啟動但頁面尚未開啟，可使用下方連結。</p>
+        <p><a id="lan-open-local" href="http://127.0.0.1:8766/?lan=1">開啟這台電腦的房主頁面</a></p>
+      </details>
     </div>
     <div id="lan-room-controls">
       <section id="lan-directory" aria-labelledby="lan-directory-title" hidden>

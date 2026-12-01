@@ -17,9 +17,10 @@ npm start
 
 ### 同一區網對戰
 
-房主在專案資料夾執行以下指令。首次使用先執行 `npm ci`。
+房主先安裝 Node.js LTS，再下載並解壓專案。Mac 在 Finder 雙擊 `開啟區網對戰.command` 即可安裝缺少的套件並啟動房主頁面。也可以在終端機進入解壓後、含有 `package.json` 的資料夾，再執行下列指令。 [Node.js 下載](https://nodejs.org/en/download) · [專案 ZIP](https://github.com/lee-yuxun/drone-soccer-simulator/archive/refs/heads/main.zip)
 
 ```sh
+npm ci
 npm run lan
 ```
 

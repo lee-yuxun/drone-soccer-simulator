@@ -182,6 +182,7 @@ export function makeLan(onState, onMessage, options, controls) {
       const address = new URL(value.includes('://') ? value : 'http://' + value);
       if (!['http:', 'https:'].includes(address.protocol) || address.username || address.password) throw new Error();
       if (address.origin === location.origin) throw new Error();
+      if (!address.searchParams.has('room')) address.searchParams.set('lan', '1');
       location.assign(address.href);
     } catch {
       status('請貼上房主分享的完整邀請連結或區網網址。');
