@@ -45,7 +45,7 @@ async function match(size) {
     assert.equal(addresses[0], room.lanUrls[0]);
     assert.deepEqual([...addresses].sort(), [...room.lanUrls].sort());
     assert.deepEqual(await readDirectory(), {
-      code: room.room, title: '', size, competitive: true, online: 1, openSeats: 6, status: 'waiting',
+      code: room.room, title: '', size, competitive: true, online: 1, openSeats: 5, status: 'waiting',
       canPlay: true, canWatch: true,
     });
     const url = new URL('/lan-invite.svg', room.lanUrls[0]);
@@ -191,13 +191,14 @@ async function matchWithAI() {
   const guest = await connect();
   host.send({type:'create',size:3,competitive:true});
   const room = await host.wait('joined');
+  const initial = await host.wait('lobby', data=>data.members.some(seat=>seat.id===room.id));
+  assert.ok(initial.members.some(seat=>seat.id===room.id && seat.team===0 && seat.role==='striker' && !seat.ready));
   guest.send({type:'join',room:room.room,intent:'play'});
   const player = await guest.wait('joined');
   assert.equal((await guest.wait('lobby', data => data.members.some(seat=>seat.id===player.id))).fillAI, true);
   guest.send({type:'fill-ai',enabled:false});
   guest.send({type:'seat',team:1,role:'striker'});
   assert.equal((await guest.wait('lobby', data => data.members.some(seat=>seat.id===player.id && seat.team===1))).fillAI, true);
-  host.send({type:'seat',team:0,role:'striker'});
   host.send({type:'ready'});
   await host.wait('lobby', data => data.members.some(seat=>seat.id===room.id && seat.ready));
   host.send({type:'start'});

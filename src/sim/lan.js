@@ -407,11 +407,12 @@ export function makeLan(onState, onMessage, options, controls) {
     const locked = lobby.running || Boolean(lobby.currentFixture) || Boolean(event && !fixture);
     const signedIn = lobby.members.filter(seat => seat.online && seat.team !== null);
     const ready = signedIn.filter(seat => seat.ready).length;
+    const oldHost = lobby.competitive && !event && typeof lobby.fillAI !== 'boolean';
     const fillAI = lobby.fillAI === true && !event;
     const aiSeats = lobby.size * 2 - signedIn.length;
     const enoughPlayers = ready > 0 && ready === signedIn.length && (fillAI || !lobby.competitive || aiSeats === 0);
     $('lan-room').textContent = '房間 ' + lobby.room + ' · ' + lobby.size + ' 對 ' + lobby.size +
-      (lobby.competitive ? ' 對戰' : ' 練習') + ' · 已準備 ' + ready + '/' + (lobby.size * 2);
+      (lobby.competitive ? ' 對戰' : ' 練習') + ' · 真人已準備 ' + ready + '/' + signedIn.length;
     if (shareRoom !== lobby.room) {
       shareRoom = lobby.room;
       share.open = host;
@@ -428,12 +429,15 @@ export function makeLan(onState, onMessage, options, controls) {
     $('lan-start').hidden = !host;
     $('lan-start').textContent = event ? '開始這場賽事' : '開始比賽';
     $('lan-start').disabled = !online || locked || !enoughPlayers;
-    $('lan-ai-setting').hidden = !host || Boolean(event) || !lobby.competitive || typeof lobby.fillAI !== 'boolean';
+    $('lan-ai-setting').hidden = !host || Boolean(event) || !lobby.competitive || oldHost;
     fillAIControl.checked = fillAI;
     fillAIControl.disabled = !online || locked;
-    $('lan-ai-status').textContent = locked ? '' : fillAI ?
-      '開賽時由 AI 補 ' + aiSeats + ' 席。至少一名飛手入席，所有線上飛手都須準備。' :
-      lobby.competitive ? '六名線上飛手都須入席並準備。' : '';
+    const aiNotice = oldHost ? '房主服務版本較舊。請房主更新並重新啟動服務，再建立房間使用 AI 補位。' :
+      fillAI ? '開賽時由 AI 補 ' + aiSeats + ' 席。' : lobby.competitive ? '須有六名真人入席。' : '';
+    const readyNotice = !signedIn.length ? '請先選擇飛手席位。' :
+      ready < signedIn.length ? '等待 ' + (signedIn.length - ready) + ' 位飛手按「準備」。' :
+      enoughPlayers ? host ? '可以開始比賽。' : '等待房主開始比賽。' : '';
+    $('lan-ai-status').textContent = locked ? '' : [aiNotice, readyNotice].filter(Boolean).join(' ');
     $('lan-return').hidden = !lobby.hasMatch;
     $('lan-match-settings').hidden = !host;
     for (const input of $('room-options').querySelectorAll('select')) input.disabled = !online || locked;
@@ -445,8 +449,9 @@ export function makeLan(onState, onMessage, options, controls) {
       group.append(make('h3', fixture ? TEAM_NAMES[team] + ' · ' + event.teams[fixture.teams[team]] : TEAM_NAMES[team]));
       for (const role of rolesFor(lobby.size)) {
         const seat = lobby.members.find(candidate => candidate.team === team && candidate.role === role);
-        const label = ROLE_NAMES[role] + (seat ?
-          ' · ' + (seat.id === member ? '你' : seat.id) + (seat.online ? seat.ready ? ' ✓' : '' : ' · 離線') : ' · 空位');
+        const label = ROLE_NAMES[role] + ' · ' + (seat ?
+          (seat.id === member ? '你' : seat.id) + (seat.online ? seat.ready ? ' ✓' : '' : ' · 離線') :
+          fillAI && !locked ? 'AI 候補' : '空位');
         const choose = button(label, () => send({ type: 'seat', team, role }), { 'aria-pressed': String(seat?.id === member) });
         choose.disabled = !online || locked || Boolean(seat && seat.id !== member);
         group.append(choose);

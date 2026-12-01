@@ -241,15 +241,17 @@ try {
     await waitUntil("!document.querySelector('#lan-lobby').hidden && document.querySelector('#lan-start').disabled && " +
       "document.querySelector('#lan-room').textContent.includes('3 對 3 對戰')", 'Browser competitive room failed');
     await waitUntil("!document.querySelector('#lan-ai-setting').hidden && document.querySelector('#lan-fill-ai').checked && " +
-      "document.querySelector('#lan-ai-status').textContent.includes('6 席')", 'New room should offer AI fill');
-    await click('#seats button');
-    await waitUntil("!document.querySelector('#lan-ready').disabled", 'Host could not take a seat');
+      "document.querySelector('#lan-ai-status').textContent.includes('5 席') && !document.querySelector('#lan-ready').disabled && " +
+      "[...document.querySelectorAll('#seats button')].filter(button=>button.textContent.includes('AI 候補')).length === 5",
+      'New room should seat the host and show five AI substitutes');
     await click('#lan-ready');
     await waitUntil("!document.querySelector('#lan-start').disabled && document.querySelector('#lan-ai-status').textContent.includes('5 席')",
       'One ready pilot should be able to start with five AI');
     await click('#lan-fill-ai');
     await waitUntil("document.querySelector('#lan-start').disabled && document.querySelector('#lan-ai-status').textContent.includes('六名')",
       'Turning AI off should require six human pilots');
+    await click('#lan-fill-ai');
+    await waitUntil("!document.querySelector('#lan-start').disabled", 'Turning AI back on should permit start');
     if (process.env.SIM_TEST_LAN_INVITE === '1') {
       await waitUntil("!document.querySelector('#lan-qr').hidden && document.querySelector('#lan-qr').naturalWidth > 0",
         'Host should get a scannable room QR code');
@@ -258,6 +260,10 @@ try {
         return url.origin !== location.origin && /^[0-9A-F]{4}$/.test(url.searchParams.get('room')) && !url.searchParams.has('server');
       })()`), true);
     }
+    await click('#lan-start');
+    await waitUntil("!document.querySelector('#lan-dialog').open && document.querySelector('#time-label').textContent.includes('SET 1')",
+      'Ready host should leave the lobby and enter the live match with AI');
+    await click('[data-dialog=lan-dialog]');
     await click('#lan-leave');
   } else {
     assert.equal(await evaluate("!document.querySelector('#lan-public-help').hidden && document.querySelector('#lan-room-controls').hidden"), true);

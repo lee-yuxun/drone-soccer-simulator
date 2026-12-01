@@ -150,7 +150,7 @@ server.on('upgrade', (req, socket, head) => {
   });
 });
 
-function addPlayer(socket, room, token) {
+function addPlayer(socket, room, token, initialSeat = {}) {
   let restored = token && [...room.members.values()].find(member => member.token === token);
   const organizer = room.record?.organizer;
   if (!restored && organizer && typeof token === 'string' && organizerKey(token) === organizer.key) {
@@ -159,7 +159,7 @@ function addPlayer(socket, room, token) {
   if (token && !restored) return error(socket, '席位保留時間已過，請重新加入。', 'seat-expired');
   if (!restored && room.members.size >= 20) return error(socket, '房間已滿。');
   const id = restored?.id ?? 'P-' + code(3);
-  const member = restored ?? { id, token: code(16), team: null, role: null, ready: false };
+  const member = restored ?? { id, token: code(16), team: null, role: null, ready: false, ...initialSeat };
   const oldSocket = member.socket;
   member.socket = socket;
   member.away = null;
@@ -222,7 +222,7 @@ function handle(socket, msg) {
     const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive, fillAI: true,
       members: new Map(), created: Date.now() };
     rooms.set(room.code, room);
-    return addPlayer(socket, room);
+    return addPlayer(socket, room, undefined, competitive ? { team: 0, role: 'striker' } : undefined);
   }
   if (msg.type === 'join' && !socket.room) {
     const roomCode = String(msg.room).toUpperCase();
