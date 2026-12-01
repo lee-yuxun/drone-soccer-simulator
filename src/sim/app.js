@@ -1,7 +1,6 @@
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys } from './browser.js';
 import { controlDefaults, courseDefaults, field, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
-import { neutral } from './flight.js';
 import { padBindings, padInstruction, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
@@ -62,6 +61,30 @@ let calibrationState;
 let localPausedBeforeReplay = false;
 let timing = {};
 const input = makeInput(controls, action, saveControls);
+const touchToggle = $('touch-toggle');
+const touchHelp = $('touch-help');
+const touchDevice = matchMedia('(any-pointer: coarse)');
+let touchPreference = read('touch-enabled', true);
+function updateTouch(available = true) {
+  const supported = touchDevice.matches || navigator.maxTouchPoints > 0;
+  const enabled = supported && touchPreference;
+  touchToggle.hidden = !supported;
+  touchToggle.setAttribute('aria-pressed', String(enabled));
+  touchHelp.hidden = !enabled || !available;
+  if (enabled && available) {
+    setText(touchHelp, camera === 'orbit' ? '切換至飛行視角即可使用搖桿。' :
+      controls.stickMode === 1 ? '在球場左右各按住拖曳。左：俯仰／偏航，右：油門／滾轉。' :
+        '在球場左右各按住拖曳。左：油門／偏航，右：俯仰／滾轉。');
+  }
+  input.enableTouch(enabled && available && camera !== 'orbit');
+}
+touchDevice.addEventListener('change', () => updateHud(performance.now()));
+touchToggle.onclick = () => {
+  touchPreference = !touchPreference;
+  store('touch-enabled', touchPreference);
+  updateHud(performance.now());
+  touchToggle.blur();
+};
 const replay = makeReplay(view, () => {
   if (cameraBeforeReplay === undefined) {
     cameraBeforeReplay = camera;
@@ -123,7 +146,9 @@ const lan = makeLan(state => {
 function changeCamera(name) {
   camera = name;
   $('camera').value = name;
+  $('stage').toggleAttribute('data-orbit-camera', name === 'orbit');
   view?.mode(name);
+  input.enableTouch(false);
 }
 $('camera').onchange = () => changeCamera($('camera').value);
 
@@ -290,6 +315,8 @@ function updateHud(now) {
     Math.abs(player.p.z) > state.field.width / 2 - .27 || player.p.y > state.field.height - .27);
   const tipping = training?.tipRemaining > 0;
   const finishedTraining = Boolean(training?.result);
+  updateTouch(Boolean(player?.active && !replay.active && !finishedTraining &&
+    !['inspection', 'break', 'finished'].includes(state.phase)));
   const flightStatus = player ? (!player.active ? '暫停上場 · 罰球中' : tipping ? '正在原地翻覆' :
     player.flipped ? '翻覆 · 落地後按 T' : player.recovering ? '翻正中' :
     player.armed ? state.blocked[player.team] ? '回己方半場' : nearWall ? '接近網籠' : '已解鎖' : '待解鎖') : '觀戰';
@@ -300,7 +327,7 @@ function updateHud(now) {
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || replay.active;
   ui.stop.disabled = !player?.active || !player.armed || finishedTraining || replay.active;
   ui.reset.disabled = mode === 'lan' || replay.active;
-  const padSource = input.pad ? input.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
+  const padSource = input.touching ? '觸控雙搖桿' : input.pad ? input.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
   setText(ui['input-status'], padSource + (mode === 'lan' ? ' · ' +
     (lan.online ? lan.latency + ' ms' : '離線') : ''));
   $('controller-button').toggleAttribute('data-connected', Boolean(input.profile));
@@ -679,7 +706,7 @@ flightAdjustments.append(
 );
 advancedFlight.append(make('summary', '進階飛行調校'), flightAdjustments);
 $('flight-settings').replaceChildren(
-  settingChoices('實體遙控器配置', 'stick-mode', [
+  settingChoices('搖桿配置', 'stick-mode', [
     [2, '美國手 · Mode 2', '左手油門、右手俯仰'],
     [1, '日本手 · Mode 1', '右手油門、左手俯仰'],
   ], controls.stickMode, value => {
@@ -824,7 +851,7 @@ table($('rules-body'), [], [
   ['兩側底線中央須標示起飛區，F9A-B 寬度不超過 1 m', '紅藍起飛區各寬 1 m、深 0.45 m，比賽飛手從區內起飛', '符合／課程尺寸'],
   ['球門建議外徑 70 cm、內徑 40 cm、厚度 ≤10 cm，底線內 1 m', '比賽使用 70／40／10 cm、離地 2 m 及底線內 1 m', '符合場地尺寸'],
   ['每隊 3–5 人，雙方人數相同。系列賽另見賽事公告', '3v3 或 5v5，空位由 AI 補上', '主辦單位可設定／課程 AI'],
-  ['僅 Striker 可得分；整顆無人機向對手底線穿越', '檢查隊伍、角色、方向與完整穿越', '符合'],
+  ['僅 Striker 可得分；整顆無人機向對手底線穿越', '碰撞後從正面完整穿門仍計 1 分', '符合'],
   ['得分隊所有仍飛行的隊員回半場後才能再次進攻', '返回己方半場前鎖定得分資格', '符合'],
   ['三個 Set，各 3 分鐘；先贏兩局，局間通常 2–3 分鐘', '手動練習採 3 分鐘／休息 2 分鐘；本機可選 1 分鐘快打', '符合／課程自訂'],
   ['提前起飛、非法守門等由裁判處置；罰球 10 秒暫停 Set 時鐘', '簡化判罰流程，得分手對一名防守者', '規則練習'],

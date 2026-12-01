@@ -91,22 +91,10 @@ export function boundDrone(drone, field, bounce) {
   });
 }
 
-export function collideGoal(drone, goal, bounce) {
-  const before = drone.prev;
+export function resolveGoalContact(drone, goal, bounce) {
   const p = drone.p;
-  const progress = (p.x - goal.x) * goal.direction;
-  const prior = (before.x - goal.x) * goal.direction;
-  const state = drone.crossing[goal.id] ??= { entered: false, clean: true };
   const edge = goal.halfDepth + radius;
   const cam = goalCoordinate(p, goal);
-  if (progress <= -edge) {
-    state.entered = false;
-    state.clean = true;
-  }
-  if (prior <= -edge && progress > -edge) {
-    state.entered = true;
-    state.clean = true;
-  }
 
   const dx = p.x - goal.x;
   const ry = p.y - goal.y;
@@ -117,14 +105,13 @@ export function collideGoal(drone, goal, bounce) {
   let radialNormal = cam - nearRadial;
   let separation = Math.hypot(nx, radialNormal);
   if (separation < radius && Math.abs(dx) < edge) {
-    state.clean = false;
     if (separation < 1e-7) {
-      nx = (Math.sign(before.x - goal.x) || -goal.direction);
+      nx = Math.sign(drone.prev.x - goal.x) || -goal.direction;
       radialNormal = 0;
       const face = goal.x + nx * (goal.halfDepth + radius);
       p.x = face;
       contact(drone, goal.id, nx, 0, 0, bounce);
-      return false;
+      return;
     }
     nx /= separation;
     radialNormal /= separation;
@@ -135,18 +122,33 @@ export function collideGoal(drone, goal, bounce) {
     p.y += ny * correction;
     p.z += nz * correction;
     contact(drone, goal.id, nx, ny, nz, bounce);
+  }
+}
+
+export function crossedGoal(drone, goal) {
+  const before = drone.prev;
+  const after = drone.p;
+  const prior = (before.x - goal.x) * goal.direction;
+  const progress = (after.x - goal.x) * goal.direction;
+  const edge = goal.halfDepth + radius;
+  if (progress <= -edge) {
+    delete drone.crossing[goal.id];
     return false;
   }
-  // Reject a crossing around the outside of the ring, as well as any contact.
-  if (state.entered && prior <= goal.halfDepth && progress >= -goal.halfDepth) {
-    if (cam + radius > goal.inner + 1e-6) state.clean = false;
+  if (prior <= -edge) drone.crossing[goal.id] = { throughOpening: false };
+  const attempt = drone.crossing[goal.id];
+  if (!attempt) return false;
+  if (progress < 0) attempt.throughOpening = false;
+  if (prior <= 0 && progress >= 0 && progress > prior) {
+    // Sample the actual flight segment at the ring plane, even on a fast crossing.
+    const t = -prior / (progress - prior);
+    const y = before.y + (after.y - before.y) * t - goal.y;
+    const z = before.z + (after.z - before.z) * t - goal.z;
+    attempt.throughOpening = Math.hypot(y, z) + radius <= goal.inner + 1e-6;
   }
-  if (prior < edge && progress >= edge) {
-    const valid = state.entered && state.clean;
-    state.entered = false;
-    return valid;
-  }
-  return false;
+  if (progress < edge) return false;
+  delete drone.crossing[goal.id];
+  return attempt.throughOpening;
 }
 
 export function collideDrones(a, b, bounce) {

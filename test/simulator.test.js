@@ -4,7 +4,7 @@ import { Box3, Scene, Vector3 } from 'three';
 import { arenaDimensions, createArena } from '../src/models.js';
 import { chasePose, homeGoalPose } from '../src/sim/view.js';
 import { controlDefaults, goalAt, radius, STEP, takeoffArea } from '../src/sim/config.js';
-import { collideGoal, droneAt, neutral, point } from '../src/sim/flight.js';
+import { crossedGoal, droneAt, neutral, point, resolveGoalContact } from '../src/sim/flight.js';
 import { doAction, gameCreate, tickGame } from '../src/sim/game.js';
 import { evaluateTraining, levels, newTraining } from '../src/sim/training.js';
 import { metrics, selectFrames } from '../src/sim/trace.js';
@@ -44,10 +44,10 @@ test('fixed-step flight takes off, hovers, moves, collides and lands', () => {
   assert.equal(drone.armed, false);
 });
 
-test('scoring accepts clean full passage once and rejects reverse, partial, rim and wide paths', () => {
+test('scoring accepts full passage once and rejects reverse, partial and outside paths', () => {
   const goal = goalAt(2);
   for (const [z, reverse, partial, expected] of [[0,false,false,1], [0,true,false,0], [0,false,true,0],
-    [.14,false,false,0], [.59,false,false,0]]) {
+    [.14,false,false,1], [.59,false,false,0]]) {
     const drone = droneAt({ x: reverse ? 2.5 : 1.5, y: 2, z });
     let score = 0;
     const speed = reverse ? -.012 : .012;
@@ -55,10 +55,48 @@ test('scoring accepts clean full passage once and rejects reverse, partial, rim 
       drone.prev = { ...drone.p };
       drone.p.x += speed;
       drone.nextContacts.clear();
-      score += Number(collideGoal(drone, goal, .34));
+      resolveGoalContact(drone, goal, .34);
+      score += Number(crossedGoal(drone, goal));
     }
     assert.equal(score, expected, JSON.stringify({ z, reverse, partial }));
   }
+});
+
+test('a striker can scrape the ring, then finish the same passage for one point', () => {
+  const game = gameCreate({ mode: 'match' });
+  for (const drone of game.drones) drone.ai = false;
+  run(game, 3.01);
+  const striker = game.drones[0];
+  // The flight first contacts the inner rim ahead of the ring plane.
+  seed(striker, 1.82, 2, .12);
+  run(game, .06);
+  assert.ok(striker.collisions > 0);
+  assert.equal(game.score[0], 0);
+  assert.ok(striker.p.x > 1.85 && striker.p.x < 2);
+  // Fly inward without abandoning the attempt by backing away from the ring.
+  striker.v = point(1.3, 0, -.65);
+  run(game, .42);
+  assert.ok(striker.p.x > 2.15);
+  assert.equal(game.score[0], 1);
+  assert.equal(game.trace.goals.length, 1);
+});
+
+test('a body collision can push a striker through the far edge without scoring twice', () => {
+  const game = gameCreate({ mode: 'match' });
+  for (const drone of game.drones) drone.ai = false;
+  run(game, 3.01);
+  const [striker, teammate] = game.drones;
+  seed(striker, 1.8, 2, 0);
+  for (let step = 0; step < 40 && striker.p.x < 2.09; step++) tickGame(game);
+  assert.ok(striker.p.x >= 2.09 && striker.p.x < 2.15);
+  assert.equal(game.score[0], 0);
+  striker.v = point(.45, 0, 0);
+  seed(teammate, striker.p.x - .06, 2, 0);
+  tickGame(game);
+  assert.ok(striker.contacts.has(teammate.id));
+  assert.equal(game.score[0], 1);
+  run(game, .1);
+  assert.equal(game.score[0], 1);
 });
 
 test('Striker only, return lock, penalty and three separately recorded goals', () => {

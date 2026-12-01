@@ -35,6 +35,59 @@ export const humanKey = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '
 
 export function makeInput(settings, action, save) {
   const held = new Set();
+  const stage = $('stage');
+  const sticks = ['touch-left', 'touch-right'].map(id => ({ element: $(id), x: 0, y: 0 }));
+  let touchEnabled = false;
+  function releaseStick(stick) {
+    const pointer = stick.pointer;
+    stick.pointer = undefined;
+    stick.element.hidden = true;
+    stick.x = stick.y = 0;
+    if (stage.hasPointerCapture(pointer)) stage.releasePointerCapture(pointer);
+  }
+  const clearTouch = () => {
+    for (const stick of sticks) if (stick.pointer !== undefined) releaseStick(stick);
+  };
+  stage.addEventListener('pointerdown', event => {
+    if (!touchEnabled || event.pointerType !== 'touch' || document.querySelector('dialog[open]')) return;
+    const rect = stage.getBoundingClientRect();
+    const stick = sticks[Number(event.clientX >= rect.left + rect.width / 2)];
+    if (stick.pointer !== undefined) return;
+    event.preventDefault();
+    stick.pointer = event.pointerId;
+    stick.startX = event.clientX;
+    stick.startY = event.clientY;
+    stick.element.style.left = event.clientX - rect.left + 'px';
+    stick.element.style.top = event.clientY - rect.top + 'px';
+    stick.element.style.setProperty('--stick-x', '0px');
+    stick.element.style.setProperty('--stick-y', '0px');
+    stick.element.hidden = false;
+    stick.travel = stick.element.offsetWidth * .35;
+    stage.setPointerCapture(event.pointerId);
+  });
+  stage.addEventListener('pointermove', event => {
+    const stick = sticks.find(value => value.pointer === event.pointerId);
+    if (!stick) return;
+    const dx = event.clientX - stick.startX;
+    const dy = event.clientY - stick.startY;
+    const length = Math.max(stick.travel, Math.hypot(dx, dy));
+    stick.x = dx / length;
+    stick.y = -dy / length;
+    stick.element.style.setProperty('--stick-x', stick.x * stick.travel + 'px');
+    stick.element.style.setProperty('--stick-y', -stick.y * stick.travel + 'px');
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    stage.addEventListener(event, ({ pointerId }) => {
+      const stick = sticks.find(value => value.pointer === pointerId);
+      if (stick) releaseStick(stick);
+    });
+  }
+  function touchInput() {
+    const [left, right] = sticks;
+    if (left.pointer === undefined && right.pointer === undefined) return null;
+    return { yaw: left.x, roll: right.x,
+      throttle: settings.stickMode === 1 ? right.y : left.y, pitch: settings.stickMode === 1 ? left.y : right.y };
+  }
   let awaiting;
   let detecting;
   let calibration;
@@ -78,8 +131,9 @@ export function makeInput(settings, action, save) {
   }
   const shortcuts = { Space: 'arm', KeyT: 'turtle', KeyZ: 'reset', Escape: 'pause', KeyC: 'camera', KeyX: 'stop' };
   const formFocused = event => /INPUT|SELECT|TEXTAREA/.test(event.target.tagName) || event.target.isContentEditable;
-  const clear = () => held.clear();
+  const clear = () => { held.clear(); clearTouch(); };
   window.addEventListener('blur', clear);
+  window.addEventListener('resize', clearTouch);
   document.addEventListener('visibilitychange', clear);
   document.addEventListener('keyup', event => held.delete(event.code));
   document.addEventListener('keydown', event => {
@@ -172,10 +226,13 @@ export function makeInput(settings, action, save) {
       }
     }
     previousButtons = states;
-    if (blocked) return neutral();
+    if (blocked) {
+      clearTouch();
+      return neutral();
+    }
     const keys = keyboard();
-    const physical = padValues(activeProfile(), currentPad?.axes ?? []);
-    return Object.fromEntries(Object.keys(keys).map(axis => [axis, keys[axis] || physical[axis]]));
+    const alternate = touchInput() ?? padValues(activeProfile(), currentPad?.axes ?? []);
+    return Object.fromEntries(Object.keys(keys).map(axis => [axis, keys[axis] || alternate[axis]]));
   }
   function secondaryInput(blocked) {
     if (!shared) return neutral();
@@ -197,6 +254,13 @@ export function makeInput(settings, action, save) {
   }
   return {
     poll, clear, secondaryInput,
+    get touching() { return sticks.some(stick => stick.pointer !== undefined); },
+    enableTouch(enabled) {
+      if (enabled === touchEnabled) return;
+      touchEnabled = enabled;
+      stage.toggleAttribute('data-touch-flight', enabled);
+      if (!enabled) clearTouch();
+    },
     shared(value) { shared = value; otherDevice = undefined; otherButtons = []; clear(); },
     get pad() { return currentPad; },
     get padError() { return padError; },

@@ -35,6 +35,8 @@
     </header>
     <div class="viewport">
       <div id="stage"></div>
+      <div class="touch-stick" id="touch-left" aria-hidden="true" hidden><i></i></div>
+      <div class="touch-stick" id="touch-right" aria-hidden="true" hidden><i></i></div>
       <div class="lensbar">
         <label for="camera">視角</label>
         <select id="camera" aria-label="飛行視角">
@@ -67,10 +69,12 @@
       <button type="button" id="pause">暫停 <kbd>Esc</kbd></button>
       <button type="button" id="stop" class="danger">停槳</button>
       <div class="flight-tools">
+        <button type="button" id="touch-toggle" aria-pressed="false" aria-describedby="touch-help" hidden>觸控雙搖桿</button>
         <button type="button" data-dialog="controller-dialog" id="controller-button">ELRS／手把</button>
         <button type="button" data-dialog="flight-dialog">飛行資訊</button>
         <button type="button" data-dialog="replay-dialog">進球軌跡</button>
       </div>
+      <p id="touch-help" hidden></p>
     </div>
     <div class="shared-hud" id="shared-hud" hidden>
       <span id="shared-status"></span>

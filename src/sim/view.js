@@ -138,6 +138,7 @@ export function createView(container) {
 
   const camera = new T.PerspectiveCamera(44, 1, .045, 86);
   const orbit = new OrbitControls(camera, renderer.domElement);
+  renderer.domElement.style.touchAction = '';
   orbit.enablePan = false;
   orbit.minDistance = 1;
   orbit.maxDistance = 24;

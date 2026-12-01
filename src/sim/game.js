@@ -1,6 +1,6 @@
 import { controlDefaults, courseDefaults, field, profiles, radius, rolesFor, secondPilotId, standardGoals, STEP, takeoffArea } from './config.js';
-import { autopilot, boundDrone, clamp, collideDrones, collideGoal, distance, droneAt, neutral, point,
-  goalCoordinate, stepDrone, turtle } from './flight.js';
+import { autopilot, boundDrone, clamp, collideDrones, crossedGoal, distance, droneAt, neutral, point,
+  goalCoordinate, resolveGoalContact, stepDrone, turtle } from './flight.js';
 import { evaluateTraining, levels, newTraining, tipDuration } from './training.js';
 import { newTrace, recordFrame, recordGoal } from './trace.js';
 
@@ -315,20 +315,23 @@ export function tickGame(game, inputs = {}, dt = STEP) {
     drone.yawDelta = drone.yaw - oldYaw;
     boundDrone(drone, game.field, game.controls.bounce);
     if (game.match && wasHome !== inHome(drone)) emit(game, 'half', { player: drone.id, home: !wasHome });
-    for (const goal of game.goals) {
-      if (collideGoal(drone, goal, game.controls.bounce)) crossings.push({ drone, goal });
-      if (game.match && drone.role !== 'striker' && homeSide(drone.team) === goal.direction && !game.penalty) {
-        const inside = Math.abs(drone.p.x - goal.x) < .12 && goalCoordinate(drone.p, goal) < goal.inner;
-        if (inside && !drone.inOwnGoal) foul(game, drone, '非法穿越或停留於己方球門');
-        drone.inOwnGoal = inside;
-      }
-    }
   }
   for (const [i, a] of live.entries()) {
     for (const b of live.slice(i + 1)) {
       collideDrones(a, b, game.controls.bounce);
       if (game.training && a.id === game.pilotId && a.nextContacts.has(b.id) &&
           distance(a.p, game.practice.stages[game.training.stage].p) < .47) defended = true;
+    }
+  }
+  for (const drone of live) {
+    for (const goal of game.goals) {
+      resolveGoalContact(drone, goal, game.controls.bounce);
+      if (crossedGoal(drone, goal)) crossings.push({ drone, goal });
+      if (game.match && drone.role !== 'striker' && homeSide(drone.team) === goal.direction && !game.penalty) {
+        const inside = Math.abs(drone.p.x - goal.x) < .12 && goalCoordinate(drone.p, goal) < goal.inner;
+        if (inside && !drone.inOwnGoal) foul(game, drone, '非法穿越或停留於己方球門');
+        drone.inOwnGoal = inside;
+      }
     }
   }
   for (const drone of live) observeContacts(game, drone);

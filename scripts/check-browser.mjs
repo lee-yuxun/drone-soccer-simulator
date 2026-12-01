@@ -200,18 +200,48 @@ try {
   await click('[data-mode=free]');
   await select('camera', 'goal');
   await waitUntil("document.querySelector('#camera').selectedOptions[0].textContent === '我方球門後方'", 'Home goal view is missing');
-  await command('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await command('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   for (const [width, height, name] of [[390, 844, 'narrow'], [844, 390, 'landscape'], [834, 1194, 'tablet']]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
     await waitUntil(`innerWidth === ${width} && document.documentElement.scrollWidth <= ${width}`,
       'Mobile flight view should fit');
-    assert.equal(await evaluate("document.querySelector('#small-sticks, #virtual-controls, .float-stick') === null"), true);
-    assert.equal(await evaluate("!!document.querySelector('#controller-button')"), true);
+    await waitUntil("!document.querySelector('#touch-toggle').hidden && document.querySelector('#stage').hasAttribute('data-touch-flight')",
+      'Floating touch controls should be enabled on a touch device');
+    assert.equal(await evaluate("document.querySelector('#touch-left').hidden && document.querySelector('#touch-right').hidden"), true);
     await capture(name);
   }
   await click('[data-dialog=settings-dialog]');
   await click('[data-stick-mode="2"]');
   await click('#settings-dialog [data-close]');
+  const touches = async mode => {
+    await click('#reset');
+    await click('#arm');
+    const rect = await evaluate("document.querySelector('#stage').getBoundingClientRect().toJSON()");
+    const origins = [.26, .71].map((ratio, id) => ({
+      id: id + 1, x: Math.round(rect.x + rect.width * ratio), y: Math.round(rect.y + rect.height * .54),
+    }));
+    await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: origins });
+    await waitUntil("document.querySelectorAll('.touch-stick:not([hidden])').length === 2", 'Both floating sticks should follow their own finger');
+    await command('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: origins.map((finger, index) =>
+      index === (mode === 1 ? 1 : 0) ? { ...finger, y: finger.y - 47 } : { ...finger, x: finger.x + 36 }) });
+    await waitUntil("+document.querySelector('#altitude').textContent > .55 && " +
+      (mode === 2 ? "parseInt(document.querySelector('#roll').textContent) > 8" :
+        "parseInt(document.querySelector('#heading').textContent) > 8"), 'Touch flight did not apply both axes in Mode ' + mode);
+    await command('Input.dispatchTouchEvent', { type: mode === 1 ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+    await waitUntil("!document.querySelector('.touch-stick:not([hidden])')", 'Released or cancelled sticks should clear');
+  };
+  await touches(2);
+  await click('[data-dialog=settings-dialog]');
+  await click('[data-stick-mode="1"]');
+  await click('#settings-dialog [data-close]');
+  await touches(1);
+  await click('#touch-toggle');
+  await waitUntil("!document.querySelector('#stage').hasAttribute('data-touch-flight')", 'Touch option did not turn off');
+  await click('#touch-toggle');
+  await click('[data-dialog=settings-dialog]');
+  await click('[data-stick-mode="2"]');
+  await click('#settings-dialog [data-close]');
+  await click('#reset');
 
   await evaluate(`
     window.testPad = {id:'ELRS mock ' + crypto.randomUUID(), index:0, mapping:'', connected:true, axes:[0,0,0,0,1,-1], buttons:[]};
@@ -237,7 +267,7 @@ try {
   await waitUntil("!document.getElementById('controller-button').hasAttribute('data-connected')",
     'Disconnect should clear the selected controller');
   assert.deepEqual(errors, []);
-  console.log('Chrome: default rear chase, solo striker and defender selection, grounded training, same-device versus and co-op, animated rules, quiz and real practice, mobile view without virtual controls, ELRS calibration and disconnect, and goal replay; no rendering or runtime errors.');
+  console.log('Chrome: rear chase, training, versus and co-op, rule lessons, floating touch flight in Mode 1 and 2, ELRS calibration, and replay; no rendering or runtime errors.');
 } finally {
   socket.close();
 }
