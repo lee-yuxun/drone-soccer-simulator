@@ -112,8 +112,9 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 #lan-fixture,#lan-tournament-saved{max-width:100%}
 #lan-fixtures{max-height:250px;overflow:auto;padding-inline-start:1.5em;font-size:.87rem}
 .tournament-table{overflow-x:auto}
-.tournament-table th,.tournament-table td{min-width:2.5rem;padding:5px 6px}
-.tournament-table td:nth-child(2){min-width:6rem;overflow-wrap:anywhere}
+.tournament-table th,.tournament-table td{padding:5px 4px;text-align:center;white-space:nowrap}
+.tournament-table :is(th,td):nth-child(2){min-width:3rem;text-align:left;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:430px){.tournament-table th,.tournament-table td{padding-inline:2px;font-size:.76rem}}
 #goal-list{display:grid;gap:6px;margin-top:10px}
 #goal-list button{text-align:left}
 .replay{margin-top:13px}.replay-row input{flex:1 1 160px}.replay p{color:var(--muted);margin:6px 0;}
