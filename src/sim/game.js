@@ -205,6 +205,30 @@ function registerScore(game, drone, goal) {
   return true;
 }
 
+function routeAroundGoal(drone, goal, target) {
+  const progress = (drone.p.x - goal.x) * goal.direction;
+  const midcourt = (target.x - goal.x) * goal.direction < -goal.halfDepth - radius;
+  const boundary = goal.halfDepth + radius;
+  if (!midcourt || progress < -boundary - .22) {
+    if (drone.aiBypass?.goal === goal.id) drone.aiBypass = undefined;
+    return;
+  }
+  if (progress < boundary && drone.aiBypass?.goal !== goal.id) return;
+  if (drone.aiBypass?.goal !== goal.id) {
+    const side = Math.sign(drone.p.z - goal.z) || (drone.team === 0 ? 1 : -1);
+    drone.aiBypass = { goal: goal.id, side };
+  }
+  const lateral = (drone.p.z - goal.z) * drone.aiBypass.side;
+  const clearance = goal.outer + radius + .27;
+  target.z = goal.z + clearance * drone.aiBypass.side;
+  target.y = Math.max(target.y, goal.y - .23);
+  if (lateral < clearance - .08) {
+    // Hold on the end-line side until the cage clears the outside of the ring.
+    target.x = goal.x + goal.direction * (boundary + .21);
+    target.y = goal.y;
+  }
+}
+
 function aiControl(game, drone, index) {
   const defending = drone.role === 'defender';
   const sign = homeSide(drone.team);
@@ -242,6 +266,9 @@ function aiControl(game, drone, index) {
     if (gap <= .25 || gap > .43 || other.team !== drone.team) continue;
     target.z += (drone.p.z - other.p.z) / gap * .3;
     target.y += (drone.p.y - other.p.y) / gap * .15;
+  }
+  if (game.match && !game.penalty) {
+    for (const ring of game.goals) routeAroundGoal(drone, ring, target);
   }
   return autopilot(drone, target, gain);
 }

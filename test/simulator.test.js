@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Scene, Vector3 } from 'three';
 import { arenaDimensions, createArena } from '../src/models.js';
-import { chasePose, homeGoalPose } from '../src/sim/view.js';
+import { chasePose, homeGoalPose, splitViewports } from '../src/sim/view.js';
 import { controlDefaults, goalAt, radius, STEP, takeoffArea } from '../src/sim/config.js';
 import { crossedGoal, droneAt, neutral, point, resolveGoalContact } from '../src/sim/flight.js';
 import { doAction, gameCreate, tickGame } from '../src/sim/game.js';
@@ -336,6 +336,40 @@ test('home goal camera looks toward midfield from the selected baseline', () => 
   assert.equal(red.eye.z, 0);
   assert.deepEqual(red.target, blue.target);
   assert.deepEqual(homeGoalPose(arenaDimensions), red);
+});
+
+test('two split camera panes share the canvas in landscape and narrow layouts', () => {
+  assert.deepEqual(splitViewports(1001, 500), [[0, 0, 500, 500], [500, 0, 501, 500]]);
+  assert.deepEqual(splitViewports(390, 501), [[0, 250, 390, 251], [0, 0, 390, 250]]);
+});
+
+test('AI scorers on either team return around the ring and unlock the next attack', () => {
+  for (const team of [0, 1]) {
+    const game = gameCreate({ mode: 'match' });
+    const striker = game.drones.find(drone => drone.team === team && drone.role === 'striker');
+    for (const drone of game.drones) drone.active = drone === striker;
+    striker.ai = true;
+    run(game, 3.01);
+    const direction = team === 0 ? 1 : -1;
+    const goal = game.goals.find(value => value.direction === direction);
+    seed(striker, goal.x - direction * .28, goal.y, goal.z, direction);
+    striker.aiApproach = true;
+    run(game, .5);
+    assert.equal(game.score[team], 1);
+    assert.equal(game.blocked[team], true);
+    let passedBesideRing = false;
+    for (let step = 0; step < 900 && game.blocked[team]; step++) {
+      const before = (striker.p.x - goal.x) * direction;
+      tickGame(game);
+      if (before >= 0 && (striker.p.x - goal.x) * direction < 0) {
+        passedBesideRing = true;
+        assert.ok(Math.abs(striker.p.z - goal.z) > goal.outer + radius);
+      }
+    }
+    assert.ok(passedBesideRing);
+    assert.equal(game.blocked[team], false);
+    assert.equal(game.score[team], 1);
+  }
 });
 
 test('a solo defender is controllable and keeps the role when the next set starts', () => {

@@ -44,6 +44,8 @@
       <div id="stage"></div>
       <div class="touch-stick" id="touch-left" aria-hidden="true" hidden><i></i></div>
       <div class="touch-stick" id="touch-right" aria-hidden="true" hidden><i></i></div>
+      <div class="touch-stick" id="touch-p2-left" aria-hidden="true" hidden><i></i></div>
+      <div class="touch-stick" id="touch-p2-right" aria-hidden="true" hidden><i></i></div>
       <div class="lensbar">
         <label for="camera">視角</label>
         <select id="camera" aria-label="飛行視角">
@@ -52,6 +54,14 @@
         </select>
       </div>
       <p id="role-tag" class="role-chip">▲ 紅隊 · 得分手</p>
+      <div class="lensbar lensbar-p2" id="camera-p2-panel" hidden>
+        <label for="camera-p2">玩家 2 視角</label>
+        <select id="camera-p2" aria-label="玩家 2 飛行視角">
+          <option value="follow">後方追蹤</option><option value="fpv">FPV</option>
+          <option value="goal">我方球門後方</option><option value="sideline">側邊</option><option value="top">俯視</option>
+        </select>
+      </div>
+      <p id="role-p2" class="role-chip role-p2" hidden></p>
       <section id="training-strip" class="training-strip" aria-labelledby="training-title" hidden>
         <h2 id="training-title"></h2>
         <p id="training-help"></p>
@@ -65,6 +75,11 @@
         <div><b id="altitude">0.00</b><span>高度 m</span></div>
         <div><b id="speed">0.00</b><span>速度 m/s</span></div>
         <div><b id="collisions">0</b><span>碰撞</span></div>
+      </div>
+      <div class="telemetry telemetry-p2" id="telemetry-p2" aria-label="玩家 2 飛行數據" hidden>
+        <div><b id="altitude-p2">0.00</b><span>高度 m</span></div>
+        <div><b id="speed-p2">0.00</b><span>速度 m/s</span></div>
+        <div><b id="collisions-p2">0</b><span>碰撞</span></div>
       </div>
       <p id="event-toast" class="toast" role="status" hidden></p>
       <section id="training-result" class="result" aria-labelledby="training-result-title" hidden></section>
@@ -86,7 +101,9 @@
     <div class="shared-hud" id="shared-hud" hidden>
       <span id="shared-status"></span>
       <button type="button" id="arm-p2">玩家 2 解鎖（M）</button>
+      <button type="button" id="turtle-p2">玩家 2 翻正（B）</button>
       <button type="button" id="stop-p2">玩家 2 停槳（N）</button>
+      <small id="shared-pads"></small>
       <small>I／K 升降 · J／L 轉向 · U／O 前後 · Y／P 左右</small>
     </div>
     <div id="training-controls" class="training-controls" hidden></div>
@@ -115,7 +132,7 @@
       <label><input type="radio" name="match-kind" value="versus"><span><strong>同機雙人對抗</strong><small>玩家 1 和玩家 2 分屬兩隊，AI 補上空位。</small></span></label>
       <label><input type="radio" name="match-kind" value="coop"><span><strong>同機雙人合作</strong><small>兩人各操控一台紅隊無人機，一起對抗 AI。</small></span></label>
     </fieldset>
-    <p id="shared-help" hidden>同機雙人共用畫面。可用一把鍵盤，或讓玩家 2 使用第二支已校正的手把。</p>
+    <p id="shared-help" hidden>兩位玩家各有自己的飛行視角。可接兩支手把或 ELRS 遙控器，也可共用一把鍵盤。</p>
     <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘快打</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
     <fieldset class="match-roles">
       <legend>玩家 1 的紅隊角色</legend>
@@ -156,7 +173,7 @@
 <dialog id="controls-dialog">
   <div class="dialog-head"><h2>操作說明</h2><button type="button" data-close>關閉</button></div>
   <table><thead><tr><th>操作</th><th>按鍵</th></tr></thead><tbody id="quick-keys"></tbody></table>
-  <p>手機和平板可在球場左、右半邊各按住並拖曳，放手就回中。也可直接拖曳下方的固定搖桿。先解鎖馬達，再升高到門心。保持同一高度，從中場朝底線飛，整顆護籠穿過圓門才得分。</p>
+  <p>手機和平板可在自己的球場畫面左、右半邊各按住並拖曳，放手就回中。先解鎖馬達，再升高到門心。保持同一高度，從中場朝底線飛，整顆護籠穿過圓門才得分。</p>
   <p>進階手動模式的傾斜會減少垂直推力，轉向或平移時可補油門。</p>
 </dialog>
 <dialog id="settings-dialog">
@@ -186,6 +203,7 @@
     </ol>
     <p>裝置與瀏覽器必須能把遙控器辨識成遊戲控制器。部分 iPhone／iPad 不會辨識特定遙控器。</p>
   </details>
+  <label class="pad-device" id="pad-player-label" hidden>設定玩家 <select id="pad-player"><option value="1">玩家 1</option><option value="2">玩家 2</option></select></label>
   <label class="pad-device">控制器 <select id="pad-device"></select></label>
   <div class="button-row">
     <button type="button" class="primary" id="pad-calibrate" disabled>開始 Mode 2 校正</button>

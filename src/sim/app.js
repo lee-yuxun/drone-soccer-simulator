@@ -51,6 +51,7 @@ let resultSaved = false;
 let lastTrialSample = -1;
 let trainingPath = [];
 let camera = initialCamera;
+let partnerCamera = initialCamera;
 let cameraBeforeReplay;
 let accumulator = 0;
 let last = performance.now();
@@ -72,7 +73,8 @@ function updateTouch(available = true) {
   touchToggle.setAttribute('aria-pressed', String(enabled));
   touchHelp.hidden = !enabled || !available;
   if (enabled && available) {
-    setText(touchHelp, camera === 'orbit' ? '切換至飛行視角即可使用搖桿。' :
+    setText(touchHelp, isShared() ? '兩位玩家在各自畫面內的左右半邊拖曳搖桿。' :
+      camera === 'orbit' ? '切換至飛行視角即可使用搖桿。' :
       controls.stickMode === 1 ? '在球場左右各按住拖曳。左：俯仰／偏航，右：油門／滾轉。' :
         '在球場左右各按住拖曳。左：油門／偏航，右：俯仰／滾轉。');
   }
@@ -146,11 +148,16 @@ const lan = makeLan(state => {
 function changeCamera(name) {
   camera = name;
   $('camera').value = name;
+  $('camera').querySelector('option[value=orbit]').disabled = isShared();
   $('stage').toggleAttribute('data-orbit-camera', name === 'orbit');
   view?.mode(name);
   input.enableTouch(false);
 }
 $('camera').onchange = () => changeCamera($('camera').value);
+$('camera-p2').onchange = () => {
+  partnerCamera = $('camera-p2').value;
+  view?.mode(camera);
+};
 
 function syncTabs() {
   for (const node of document.querySelectorAll('[data-mode]')) {
@@ -165,7 +172,13 @@ function openMode(value) {
     saveTrace(previousTrace).catch(() => {});
   }
   mode = value;
-  if (mode === 'lan' && remote) { renderMode(); syncTabs(); return; }
+  if (mode === 'lan' && remote) {
+    input.shared(false);
+    changeCamera(initialCamera);
+    renderMode();
+    syncTabs();
+    return;
+  }
   const settings = {
     height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds,
   };
@@ -182,7 +195,9 @@ function openMode(value) {
   lastTrialSample = -1;
   input.shared(isShared());
   syncTabs();
-  changeCamera(isShared() ? 'sideline' : local.practice?.camera ?? initialCamera);
+  partnerCamera = initialCamera;
+  $('camera-p2').value = partnerCamera;
+  changeCamera(local.practice?.camera ?? initialCamera);
   renderMode();
   updateHud(performance.now());
 }
@@ -296,20 +311,34 @@ function updateHud(now) {
   setText(ui['time-label'], timerLabel);
   setText(ui.clock, clock(timerValue));
   const role = player ? (player.team ? '◆ ' : '▲ ') + teamNames[player.team] + ' · ' + ROLE_NAMES[player.role] : '觀戰席';
-  setText(ui['role-tag'], role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
+  const split = isShared() && !replay.active;
+  setText(ui['role-tag'], (split ? '玩家 1 · ' : '') + role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
   ui['role-tag'].hidden = Boolean(training);
   ui['role-tag'].style.color = player?.team === 1 ? 'var(--blue)' : '';
   setText(ui.altitude, (player?.p.y ?? 0).toFixed(2));
   setText(ui.speed, Math.hypot(...Object.values(player?.v ?? { x: 0, y: 0, z: 0 })).toFixed(2));
   setText(ui.collisions, player?.collisions ?? 0);
   const partner = isShared() ? state.drones.find(drone => drone.id === secondPilotId) : null;
+  for (const id of ['camera-p2-panel', 'role-p2', 'telemetry-p2']) $(id).hidden = !split;
   $('shared-hud').hidden = !partner;
   if (partner) {
     setText($('shared-status'), '玩家 2 · ' + TEAM_NAMES[partner.team] + ' ' + ROLE_NAMES[partner.role] +
       ' · 高度 ' + partner.p.y.toFixed(2) + ' m');
+    setText($('role-p2'), '玩家 2 · ' + TEAM_NAMES[partner.team] + ' · ' + ROLE_NAMES[partner.role]);
+    $('role-p2').style.color = partner.team === 1 ? 'var(--blue)' : '';
+    setText($('altitude-p2'), partner.p.y.toFixed(2));
+    setText($('speed-p2'), Math.hypot(...Object.values(partner.v)).toFixed(2));
+    setText($('collisions-p2'), partner.collisions);
     setText($('arm-p2'), partner.armed ? '玩家 2 上鎖（M）' : '玩家 2 解鎖（M）');
-    $('arm-p2').disabled = !partner.active || partner.flipped || partner.recovering || state.phase === 'finished';
+    $('arm-p2').disabled = !partner.active || partner.flipped || Boolean(partner.recovering) ||
+      ['break', 'finished'].includes(state.phase) || replay.active;
+    $('turtle-p2').disabled = !partner.active || !partner.flipped || replay.active;
     $('stop-p2').disabled = !partner.active || !partner.armed;
+    const controllers = [0, 1].map(slot => {
+      const { pad, profile } = input.controller(slot);
+      return '玩家 ' + (slot + 1) + ' · ' + (pad ? '插槽 ' + (pad.index + 1) + (profile ? '' : ' 待校正') : '鍵盤或觸控');
+    });
+    setText($('shared-pads'), controllers.join('　'));
   }
   setText(ui.pitch, deg(player?.pitch ?? 0));
   setText(ui.roll, deg(player?.roll ?? 0));
@@ -330,10 +359,12 @@ function updateHud(now) {
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || replay.active;
   ui.stop.disabled = !player?.active || !player.armed || finishedTraining || replay.active;
   ui.reset.disabled = mode === 'lan' || replay.active;
-  const padSource = input.touching ? '觸控雙搖桿' : input.pad ? input.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
+  const primaryController = input.controller(0);
+  const padSource = primaryController.touching ? '觸控雙搖桿' :
+    primaryController.pad ? primaryController.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
   setText(ui['input-status'], padSource + (mode === 'lan' ? ' · ' +
     (lan.online ? lan.latency + ' ms' : '離線') : ''));
-  $('controller-button').toggleAttribute('data-connected', Boolean(input.profile));
+  $('controller-button').toggleAttribute('data-connected', Boolean(primaryController.profile || input.controller(1).profile));
   if ($('controller-dialog').open) updateControllerPanel();
   setText(ui['field-status'], [state.field.length, state.field.width, state.field.height].join(' × ') + ' m');
   const title = titleForState(state);
@@ -528,6 +559,9 @@ function openDialog(id) {
   }
   if (id === 'settings-dialog') input.keyButtons($('key-settings'));
   if (id === 'controller-dialog' && !popup.open) {
+    $('pad-player-label').hidden = !isShared();
+    $('pad-player').value = '1';
+    input.selectCalibrationPlayer(1);
     controllerSignature = undefined;
     calibrationState = undefined;
     setText($('pad-detect'), '');
@@ -574,6 +608,7 @@ for (const id of ['arm', 'reset', 'turtle', 'stop', 'pause']) $(id).onclick = ()
 $('restart-run').onclick = () => { $('pause-dialog').close(); openMode(mode); };
 $('return-free').onclick = () => { $('pause-dialog').close(); openMode('free'); };
 $('arm-p2').onclick = () => action('arm', 2);
+$('turtle-p2').onclick = () => action('turtle', 2);
 $('stop-p2').onclick = () => action('stop', 2);
 $('test-sound').onclick = () => { audio.enable(); audio.sound('goal'); };
 $('student').value = read('student', 'PILOT');
@@ -758,11 +793,11 @@ function updateControllerPanel() {
   const pad = input.pad;
   const devices = input.devices;
   const chosen = input.selectedKey;
-  const signature = JSON.stringify([chosen, devices, pad?.axes.length]);
+  const signature = JSON.stringify([$('pad-player').value, chosen, devices, pad?.axes.length]);
   if (signature !== controllerSignature) {
     controllerSignature = signature;
     $('pad-device').replaceChildren(make('option', '自動偵測', { value: '' }), ...devices.map(device =>
-      make('option', device.id || '控制器 ' + (device.index + 1), { value: device.key })));
+      make('option', '插槽 ' + (device.index + 1) + ' · ' + (device.id || '控制器'), { value: device.key })));
     $('pad-device').value = chosen;
     $('pad-device').disabled = !devices.length;
     $('pad-pairing').open = !pad;
@@ -826,6 +861,12 @@ function renderPadSettings() {
 $('pad-device').onchange = () => {
   input.choosePad($('pad-device').value);
   setText($('pad-detect'), '');
+};
+$('pad-player').onchange = () => {
+  input.selectCalibrationPlayer(Number($('pad-player').value));
+  calibrationState = undefined;
+  setText($('pad-detect'), '');
+  updateControllerPanel();
 };
 $('pad-calibrate').onclick = () => {
   if (!input.startCalibration()) return;
@@ -924,7 +965,8 @@ function frame(now) {
   else if (view && now - lastDraw >= (controls.quality === 'low' ? 28 : 14)) {
     const sinceDraw = Math.min(.1, (now - lastDraw) / 1000);
     lastDraw = now;
-    view.draw(state, own, sinceDraw, { training: mode === 'training' ? local.training : null, hints: course.hints });
+    view.draw(state, own, sinceDraw, { training: mode === 'training' ? local.training : null, hints: course.hints,
+      partner: isShared() ? secondPilotId : undefined, partnerLens: partnerCamera });
   }
 }
 requestAnimationFrame(frame);

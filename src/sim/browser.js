@@ -36,7 +36,7 @@ export const humanKey = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '
 export function makeInput(settings, action, save) {
   const held = new Set();
   const stage = $('stage');
-  const sticks = ['touch-left', 'touch-right'].map(id => ({ element: $(id), x: 0, y: 0 }));
+  const sticks = ['touch-left', 'touch-right', 'touch-p2-left', 'touch-p2-right'].map(id => ({ element: $(id), x: 0, y: 0 }));
   let touchEnabled = false;
   function releaseStick(stick) {
     const pointer = stick.pointer;
@@ -51,7 +51,13 @@ export function makeInput(settings, action, save) {
   stage.addEventListener('pointerdown', event => {
     if (!touchEnabled || event.pointerType !== 'touch' || document.querySelector('dialog[open]')) return;
     const rect = stage.getBoundingClientRect();
-    const stick = sticks[Number(event.clientX >= rect.left + rect.width / 2)];
+    const horizontal = stage.dataset.split === 'horizontal';
+    const vertical = stage.dataset.split === 'vertical';
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    const player = shared && (horizontal && x >= .5 || vertical && y >= .5) ? 1 : 0;
+    const inPane = horizontal ? x * 2 - player : x;
+    const stick = sticks[player * 2 + Number(inPane >= .5)];
     if (stick.pointer !== undefined) return;
     event.preventDefault();
     stick.pointer = event.pointerId;
@@ -82,8 +88,9 @@ export function makeInput(settings, action, save) {
       if (stick) releaseStick(stick);
     });
   }
-  function touchInput() {
-    const [left, right] = sticks;
+  function touchInput(player = 0) {
+    const left = sticks[player * 2];
+    const right = sticks[player * 2 + 1];
     if (left.pointer === undefined && right.pointer === undefined) return null;
     return { yaw: left.x, roll: right.x,
       throttle: settings.stickMode === 1 ? right.y : left.y, pitch: settings.stickMode === 1 ? left.y : right.y };
@@ -94,24 +101,27 @@ export function makeInput(settings, action, save) {
   let devices = [];
   let padError = '';
   let currentPad = null;
-  let preferredPad;
-  let previousButtons = [];
+  const preferredPads = [undefined, undefined];
+  const manualPads = [false, false];
+  const assignedPads = [null, null];
+  const previousButtons = [[], []];
+  let calibrationPlayer = 0;
   let labels = null;
   let shared = false;
-  let otherDevice;
-  let otherButtons = [];
   const profiles = settings.padProfiles ??= {};
   const legacyMapping = settings.axes.join(',') !== '0,1,2,3' || settings.reverse.some(Boolean) ||
     settings.centers.some(center => center !== 0);
   const deviceKey = pad => pad.index + ':' + pad.id;
-  const profileKey = pad => 'device:' + pad.id + (settings.stickMode === 1 ? ':mode1' : '');
+  const legacyProfileKey = pad => 'device:' + pad.id + (settings.stickMode === 1 ? ':mode1' : '');
+  const profileKey = pad => legacyProfileKey(pad) + ':port:' + pad.index;
+  const saved = pad => profiles[profileKey(pad)] ?? profiles[legacyProfileKey(pad)];
   const legacyProfile = () => Object.fromEntries(['axes', 'centers', 'reverse', 'deadzone'].map(key =>
     [key, Array.isArray(settings[key]) ? [...settings[key]] : settings[key]]));
-  const savedProfile = () => currentPad ? profiles[profileKey(currentPad)] : undefined;
+  const savedProfile = () => currentPad ? saved(currentPad) : undefined;
   function profileFor(pad) {
     if (!pad) return;
-    let profile = profiles[profileKey(pad)];
-    if (!profile && (pad.mapping === 'standard' || pad === currentPad && legacyMapping && settings.stickMode !== 1)) {
+    let profile = saved(pad);
+    if (!profile && (pad.mapping === 'standard' || pad === assignedPads[0] && legacyMapping && settings.stickMode !== 1)) {
       profile = settings.stickMode === 1 ? { ...settings, axes: [0, 3, 2, 1], centers: [0, 0, 0, 0],
         reverse: [false, false, false, false] } : settings;
     }
@@ -182,18 +192,28 @@ export function makeInput(settings, action, save) {
       devices = [];
       padError = '目前頁面無法讀取手把。請直接用手機或平板瀏覽器開啟 HTTPS 公開版。';
     }
-    const next = preferredPad ?
-      devices.find(pad => deviceKey(pad) === preferredPad.key) ?? devices.find(pad => pad.id === preferredPad.id) :
-      devices.find(pad => pad.axes.length >= 4) ?? devices[0];
-    const changed = (currentPad ? deviceKey(currentPad) : '') !== (next ? deviceKey(next) : '');
-    currentPad = next ?? null;
-    if (currentPad && !preferredPad) preferredPad = { key: deviceKey(currentPad), id: currentPad.id };
-    if (!changed) return false;
-    detecting = undefined;
-    if (calibration && !calibration.done) {
-      calibration.error = '控制器已切換或斷線，請重新開始校正。';
+    const pick = (slot, excluded) => {
+      const available = devices.filter(pad => deviceKey(pad) !== excluded);
+      const preferred = preferredPads[slot];
+      const selected = available.find(pad => deviceKey(pad) === preferred);
+      return selected ?? (manualPads[slot] ? undefined : available.find(pad => pad.axes.length >= 4) ?? available[0]);
+    };
+    const pads = [pick(0, shared ? preferredPads[1] : undefined)];
+    pads.push(shared ? pick(1, pads[0] ? deviceKey(pads[0]) : undefined) : null);
+    const changes = pads.map((pad, slot) => {
+      const old = assignedPads[slot];
+      assignedPads[slot] = pad ?? null;
+      if (pad && !manualPads[slot]) preferredPads[slot] = deviceKey(pad);
+      return (old && deviceKey(old)) !== (pad ? deviceKey(pad) : null);
+    });
+    const next = assignedPads[calibrationPlayer];
+    const changed = (currentPad && deviceKey(currentPad)) !== (next && deviceKey(next));
+    currentPad = next;
+    if (changed) {
+      detecting = undefined;
+      if (calibration && !calibration.done) calibration.error = '控制器已切換或斷線，請重新開始校正。';
     }
-    return true;
+    return changes;
   }
 
   function poll(blocked) {
@@ -219,49 +239,56 @@ export function makeInput(settings, action, save) {
         onDetect(candidate);
       }
     }
-    const states = [0, 1, 3].map(index => Boolean(currentPad?.buttons[index]?.pressed));
-    if (!blocked && !changed && currentPad?.mapping === 'standard') {
-      for (const [index, name] of ['arm', 'turtle', 'stop'].entries()) {
-        if (states[index] && !previousButtons[index]) action(name);
+    for (const [slot, pad] of assignedPads.entries()) {
+      const states = [0, 1, 3].map(index => Boolean(pad?.buttons[index]?.pressed));
+      if (!blocked && !changed[slot] && pad?.mapping === 'standard') {
+        for (const [index, name] of ['arm', 'turtle', 'stop'].entries()) {
+          if (states[index] && !previousButtons[slot][index]) action(name, slot + 1);
+        }
       }
+      previousButtons[slot] = states;
     }
-    previousButtons = states;
     if (blocked) {
       clearTouch();
       return neutral();
     }
     const keys = keyboard();
-    const alternate = touchInput() ?? padValues(activeProfile(), currentPad?.axes ?? []);
+    const alternate = touchInput() ?? padValues(profileFor(assignedPads[0]), assignedPads[0]?.axes ?? []);
     return Object.fromEntries(Object.keys(keys).map(axis => [axis, keys[axis] || alternate[axis]]));
   }
   function secondaryInput(blocked) {
-    if (!shared) return neutral();
-    const other = otherDevice ? devices.find(pad => pad !== currentPad && deviceKey(pad) === otherDevice) :
-      devices.find(pad => pad !== currentPad && profileFor(pad));
-    const key = other ? deviceKey(other) : '';
-    const states = [0, 1, 3].map(index => Boolean(other?.buttons[index]?.pressed));
-    if (!blocked && other?.mapping === 'standard' && key === otherDevice) {
-      for (const [index, name] of ['arm', 'turtle', 'stop'].entries()) {
-        if (states[index] && !otherButtons[index]) action(name, 2);
-      }
-    }
-    otherDevice = key || otherDevice;
-    otherButtons = states;
-    if (blocked) return neutral();
+    if (!shared || blocked) return neutral();
     const keyValues = keyboard(secondPilotKeys);
-    const pad = padValues(profileFor(other), other?.axes ?? []);
-    return Object.fromEntries(Object.keys(keyValues).map(axis => [axis, keyValues[axis] || pad[axis]]));
+    const alternate = touchInput(1) ?? padValues(profileFor(assignedPads[1]), assignedPads[1]?.axes ?? []);
+    return Object.fromEntries(Object.keys(keyValues).map(axis => [axis, keyValues[axis] || alternate[axis]]));
   }
   return {
     poll, clear, secondaryInput,
-    get touching() { return sticks.some(stick => stick.pointer !== undefined); },
     enableTouch(enabled) {
       if (enabled === touchEnabled) return;
       touchEnabled = enabled;
       stage.toggleAttribute('data-touch-flight', enabled);
       if (!enabled) clearTouch();
     },
-    shared(value) { shared = value; otherDevice = undefined; otherButtons = []; clear(); },
+    shared(value) {
+      if (shared !== value && !value) calibrationPlayer = 0;
+      if (value && preferredPads[0] === preferredPads[1]) {
+        preferredPads[1] = undefined;
+        manualPads[1] = false;
+      }
+      shared = value;
+      clear();
+    },
+    controller(slot) {
+      const pad = assignedPads[slot];
+      return { pad, profile: profileFor(pad), touching: Boolean(touchInput(slot)) };
+    },
+    selectCalibrationPlayer(value) {
+      calibrationPlayer = shared && value === 2 ? 1 : 0;
+      currentPad = assignedPads[calibrationPlayer];
+      detecting = undefined;
+      calibration = undefined;
+    },
     get pad() { return currentPad; },
     get padError() { return padError; },
     get profile() { return activeProfile(); },
@@ -269,8 +296,13 @@ export function makeInput(settings, action, save) {
     get devices() { return devices.map(pad => ({ key: deviceKey(pad), id: pad.id, index: pad.index })); },
     get selectedKey() { return currentPad ? deviceKey(currentPad) : ''; },
     choosePad(key) {
-      const device = devices.find(pad => deviceKey(pad) === key);
-      preferredPad = device ? { key, id: device.id } : undefined;
+      const other = 1 - calibrationPlayer;
+      if (shared && key && preferredPads[other] === key) {
+        preferredPads[other] = preferredPads[calibrationPlayer];
+        if (!preferredPads[other]) manualPads[other] = false;
+      }
+      preferredPads[calibrationPlayer] = key || undefined;
+      manualPads[calibrationPlayer] = Boolean(key);
       detecting = undefined;
       calibration = undefined;
     },
@@ -299,6 +331,7 @@ export function makeInput(settings, action, save) {
     clearProfile() {
       if (!currentPad) return;
       delete profiles[profileKey(currentPad)];
+      delete profiles[legacyProfileKey(currentPad)];
       save();
     },
     keyButtons(container) {

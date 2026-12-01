@@ -192,6 +192,16 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 }
 
 .viewport { overflow: hidden; }
+.viewport:has(#stage[data-split])::after{content:"";position:absolute;z-index:2;pointer-events:none;background:#71849b;inset:0 auto 0 50%;width:2px}
+.viewport:has(#stage[data-split=horizontal]) .lensbar-p2,.viewport:has(#stage[data-split=horizontal]) .telemetry-p2{left:calc(50% + 14px)}
+.viewport:has(#stage[data-split=horizontal]) #role-tag{right:calc(50% + 14px)}
+.viewport:has(#stage[data-split]) .role-chip{max-width:calc(50% - 130px)}
+.viewport:has(#stage[data-split=vertical]){height:max(500px,69svh)}
+.viewport:has(#stage[data-split=vertical])::after{inset:50% 0 auto;width:auto;height:2px}
+.viewport:has(#stage[data-split=vertical]) :is(.lensbar-p2,.role-p2){top:calc(50% + 14px)}
+.viewport:has(#stage[data-split=vertical]) .telemetry:not(.telemetry-p2){bottom:calc(50% + 13px)}
+.viewport:has(#stage[data-split=vertical]) .role-chip{max-width:calc(100% - 160px)}
+@media(max-width:690px){.viewport:has(#stage[data-split]) .lensbar label{display:none}}
 .lensbar, .role-chip, .telemetry, .toast { z-index: 3; }
 .role-chip, .telemetry, .toast { pointer-events: none; }
 #match-start-dialog { width: min(520px, calc(100% - 26px)); }

@@ -159,13 +159,35 @@ try {
   await select('match-round', '60');
   await click('#match-start-form button[type=submit]');
   await waitUntil("document.getElementById('shared-status').textContent.includes('藍隊') && " +
-    "document.getElementById('camera').value === 'sideline'", 'Same-device versus did not start');
+    "document.getElementById('camera').value === 'follow' && document.querySelector('#stage').dataset.split === 'horizontal' && " +
+    "!document.getElementById('camera-p2-panel').hidden", 'Same-device versus did not start with two cameras');
+  await select('camera-p2', 'goal');
+  assert.equal(await evaluate("document.querySelector('#camera').value"), 'follow');
   await waitUntil("document.getElementById('time-label').textContent.includes('SET 1')", 'Versus whistle did not fire');
   await tap('KeyM', 'm', 77);
   await key('KeyI', 'i', 73, 'keyDown');
   await waitUntil("parseFloat(document.getElementById('shared-status').textContent.split('高度 ')[1]) > .65 && " +
     "document.getElementById('altitude').textContent === '0.10'", 'Player 2 did not fly independently');
   await key('KeyI', 'i', 73, 'keyUp');
+  await tap('KeyZ', 'z', 90);
+  await waitUntil("document.getElementById('time-label').textContent.includes('SET 1')", 'Reset versus did not restart');
+  await evaluate(`
+    window.twinPads = [0,1].map(index => ({id:'同型號控制器', index, mapping:'standard', connected:true,
+      axes:[0,0,0,0], buttons:Array.from({length:6},()=>({pressed:false}))}));
+    Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>window.twinPads});
+  `);
+  await waitUntil("document.getElementById('shared-pads').textContent.includes('玩家 1 · 插槽 1') && " +
+    "document.getElementById('shared-pads').textContent.includes('玩家 2 · 插槽 2')", 'Two identical controllers did not assign separately');
+  await evaluate('window.twinPads[1].buttons[0].pressed=true;window.twinPads[1].axes[1]=-.9;window.twinPads[1].axes[3]=-.9');
+  await waitUntil("+document.querySelector('#altitude-p2').textContent > .65 && document.querySelector('#altitude').textContent === '0.10'",
+    'Second controller did not fly its own drone');
+  await evaluate('window.twinPads[1].connected=false;window.twinPads[0].buttons[0].pressed=true;' +
+    'window.twinPads[0].axes[1]=-.9;window.twinPads[0].axes[3]=-.9');
+  await waitUntil("+document.querySelector('#altitude').textContent > .65 && " +
+    "document.querySelector('#shared-pads').textContent.includes('玩家 2 · 鍵盤或觸控')",
+    'First controller did not stay assigned after the second disconnected');
+  await evaluate('delete navigator.getGamepads');
+  await capture('split-versus');
   await click('[data-mode=match]');
   await click('#match-start-form input[value=coop]');
   await click('#match-start-form button[type=submit]');

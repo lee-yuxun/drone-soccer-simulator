@@ -85,6 +85,15 @@ export function homeGoalPose(field, team = 0) {
     target: vector(0, height * 2 / 3, 0) };
 }
 
+export function splitViewports(width, height) {
+  if (width >= 620) {
+    const left = Math.floor(width / 2);
+    return [[0, 0, left, height], [left, 0, width - left, height]];
+  }
+  const bottom = Math.floor(height / 2);
+  return [[0, bottom, width, height - bottom], [0, 0, width, bottom]];
+}
+
 export function createView(container) {
   const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -137,6 +146,8 @@ export function createView(container) {
   world.add(stadium);
 
   const camera = new T.PerspectiveCamera(44, 1, .045, 86);
+  const secondCamera = new T.PerspectiveCamera(44, 1, .045, 86);
+  const secondTarget = vector(0, 0, 0);
   const orbit = new OrbitControls(camera, renderer.domElement);
   renderer.domElement.style.touchAction = '';
   orbit.enablePan = false;
@@ -146,6 +157,8 @@ export function createView(container) {
   let view = 'follow';
   let cameraDirty = true;
   let quality = 'medium';
+  let width = 0;
+  let height = 0;
 
   const dronesGroup = new T.Group();
   const routes = new T.Group();
@@ -231,7 +244,7 @@ export function createView(container) {
     return model;
   }
 
-  function updateDrones(drones, own, time, dt) {
+  function updateDrones(drones, time, dt) {
     const ids = new Set(drones.map(drone => drone.id));
     for (const [id, entry] of droneMeshes) {
       if (ids.has(id)) continue;
@@ -245,9 +258,6 @@ export function createView(container) {
     for (const drone of drones) {
       const existing = droneMeshes.get(drone.id);
       const model = existing ?? addDrone(drone);
-      model.wrapper.visible = drone.active && !(view === 'fpv' && own === drone.id && !replay);
-      model.marker.visible = drone.active && (drone.role === 'striker' || drone.id === own) &&
-        !(view === 'fpv' && own === drone.id && !replay);
       const target = toVec(drone.p);
       if (!existing || replay || model.wrapper.position.distanceTo(target) > 1.45) model.wrapper.position.copy(target);
       else model.wrapper.position.lerp(target, Math.min(1, dt * 23));
@@ -258,6 +268,15 @@ export function createView(container) {
       model.rotors.forEach((rotor, index) => {
         if (drone.armed) rotor.rotation.y = (index % 2 ? -1 : 1) * 45 * time + index * Math.PI / 4;
       });
+    }
+  }
+
+  function setVisibility(drones, own, lens) {
+    for (const drone of drones) {
+      const model = droneMeshes.get(drone.id);
+      const visible = drone.active && !(lens === 'fpv' && own === drone.id && !replay);
+      model.wrapper.visible = visible;
+      model.marker.visible = visible && (drone.role === 'striker' || drone.id === own);
     }
   }
 
@@ -289,28 +308,28 @@ export function createView(container) {
     }
   }
 
-  function cameraStep(state, own, dt) {
+  function cameraStep(state, own, dt, lens, paneCamera, target, isPrimary) {
     const size = Math.max(state.field.length / 6, state.field.width / 3.8, state.field.height / 3.9, 1);
     const ownDrone = state.drones.find(drone => drone.id === own);
     const player = (ownDrone?.active ? ownDrone : null) ??
       state.drones.find(drone => drone.active && drone.role === 'striker') ??
       state.drones.find(drone => drone.active);
     const look = vector(0, state.field.height * .40, 0);
-    const overviewFit = Math.max(.86, 1.17 / Math.sqrt(camera.aspect));
+    const overviewFit = Math.max(.86, 1.17 / Math.sqrt(paneCamera.aspect));
     let position = vector(4.2, 3.8, 7.7).multiplyScalar(size * overviewFit);
-    orbit.enabled = view === 'orbit';
-    if (view === 'orbit' && !cameraDirty) { orbit.update(); return; }
-    if (view === 'top') {
-      position = vector(0, 7.7 * size * Math.max(1, 1 / camera.aspect), .001);
+    if (isPrimary) orbit.enabled = lens === 'orbit';
+    if (lens === 'orbit' && !cameraDirty) { orbit.update(); return; }
+    if (lens === 'top') {
+      position = vector(0, 7.7 * size * Math.max(1, 1 / paneCamera.aspect), .001);
       look.y = 0;
-    } else if (view === 'goal') {
+    } else if (lens === 'goal') {
       const pose = homeGoalPose(state.field, ownDrone?.team);
       position = pose.eye;
       look.copy(pose.target);
-    } else if (player && ['follow', 'fpv'].includes(view)) {
+    } else if (player && ['follow', 'fpv'].includes(lens)) {
       const c = Math.cos(player.yaw), s = Math.sin(player.yaw);
       const point = droneMeshes.get(player.id)?.wrapper.position ?? toVec(player.p);
-      if (view === 'fpv') {
+      if (lens === 'fpv') {
         position = point.clone().add(vector(c * .10, .055, s * .10));
         look.copy(point).add(vector(c * 2, -player.pitch * .7, s * 2));
       } else {
@@ -321,27 +340,23 @@ export function createView(container) {
     } else if (state.field.length > 8) {
       position.z *= 1.11;
     }
-    if (shakeEnabled && !replay && collisionShift > 0 && view !== 'top') {
+    if (shakeEnabled && !replay && collisionShift > 0 && lens !== 'top') {
       const offset = Math.sin(state.time * 95) * collisionShift * .02;
-      if (view === 'follow') position.y += offset;
+      if (lens === 'follow') position.y += offset;
       else position.x += offset;
-      collisionShift = Math.max(0, collisionShift - dt * 4);
     }
-    const ease = cameraDirty || (view === 'follow' && player) ? 1 : Math.min(1, dt * (view === 'fpv' ? 14 : 9));
-    camera.position.lerp(position, ease);
-    orbit.target.lerp(look, ease);
-    camera.lookAt(orbit.target);
-    if (cameraDirty && orbit.enabled) orbit.update();
-    cameraDirty = false;
+    const ease = cameraDirty || (lens === 'follow' && player) ? 1 : Math.min(1, dt * (lens === 'fpv' ? 14 : 9));
+    paneCamera.position.lerp(position, ease);
+    target.lerp(look, ease);
+    paneCamera.lookAt(target);
+    if (isPrimary && cameraDirty && orbit.enabled) orbit.update();
   }
 
   const resize = () => {
-    const width = container.clientWidth;
-    const height = container.clientHeight;
+    width = container.clientWidth;
+    height = container.clientHeight;
     if (!width || !height) return;
     renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
     cameraDirty = true;
   };
   new ResizeObserver(resize).observe(container);
@@ -357,13 +372,38 @@ export function createView(container) {
     },
     shake(value) { shakeEnabled = value; },
     bump() { collisionShift = 1; },
-    draw(state, own, dt, { training, hints = true, playingReplay = false } = {}) {
+    draw(state, own, dt, { training, hints = true, playingReplay = false, partner, partnerLens = 'follow' } = {}) {
+      if (!width || !height) return;
       replay = playingReplay;
       changeField(state, training?.level);
       setMarkers(training, hints);
-      updateDrones(state.drones, own, state.time, dt);
-      cameraStep(state, own, dt);
-      renderer.render(world, camera);
+      updateDrones(state.drones, state.time, dt);
+      const panes = partner ? splitViewports(width, height) : [[0, 0, width, height]];
+      const layout = partner ? (panes[1][0] ? 'horizontal' : 'vertical') : '';
+      if ((container.dataset.split ?? '') !== layout) {
+        if (layout) container.dataset.split = layout;
+        else delete container.dataset.split;
+        cameraDirty = true;
+      }
+      renderer.setScissorTest(Boolean(partner));
+      for (const [index, bounds] of panes.entries()) {
+        const paneCamera = index ? secondCamera : camera;
+        const actor = index ? partner : own;
+        const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
+        const aspect = bounds[2] / bounds[3];
+        if (paneCamera.aspect !== aspect) {
+          paneCamera.aspect = aspect;
+          paneCamera.updateProjectionMatrix();
+        }
+        renderer.setViewport(...bounds);
+        if (partner) renderer.setScissor(...bounds);
+        setVisibility(state.drones, actor, lens);
+        cameraStep(state, actor, dt, lens, paneCamera, index ? secondTarget : orbit.target, index === 0);
+        renderer.render(world, paneCamera);
+      }
+      renderer.setScissorTest(false);
+      cameraDirty = false;
+      if (shakeEnabled && !replay) collisionShift = Math.max(0, collisionShift - dt * 4);
     },
     paths(paths) {
       clear(routes);
