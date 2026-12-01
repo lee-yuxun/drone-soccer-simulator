@@ -4,6 +4,7 @@ const clients = [];
 const connectUrl = process.argv[2] ?? process.env.SIM_WS_URL ?? 'ws://127.0.0.1:8766/room';
 const origin = process.env.SIM_WS_ORIGIN;
 const soakSeconds = Number(process.env.SIM_SOAK_SECONDS ?? 0);
+const checkInvite = process.env.SIM_TEST_LAN_INVITE === '1';
 async function connect() {
   const socket = new WebSocket(connectUrl, { origin });
   const messages = [];
@@ -32,6 +33,18 @@ async function match(size) {
   const host = await connect();
   host.send({type:'create',size,competitive});
   const room = await host.wait('joined');
+  if (competitive && checkInvite) {
+    assert.ok(room.lanUrls.length, 'LAN startup should advertise a network address');
+    const url = new URL('/lan-invite.svg', room.lanUrls[0]);
+    url.searchParams.set('room', room.room);
+    url.searchParams.set('address', room.lanUrls[0]);
+    const response = await fetch(url);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /^image\/svg\+xml/);
+    assert.match(await response.text(), /^<svg[\s>]/);
+    url.searchParams.set('address', 'https://example.invalid/');
+    assert.equal((await fetch(url)).status, 404);
+  }
   const players = [host, ...await Promise.all(Array.from({length:size*2-1}, connect))];
   const spectator = await connect();
   const join = async client => {

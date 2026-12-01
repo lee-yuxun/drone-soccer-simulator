@@ -5,6 +5,8 @@ import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
+import { spawn } from 'node:child_process';
+import qrcode from 'qrcode-generator';
 import { WebSocket, WebSocketServer } from 'ws';
 import { doAction, gameCreate, snapshot, tickGame } from '../src/sim/game.js';
 import { clamp, neutral } from '../src/sim/flight.js';
@@ -19,9 +21,40 @@ const files = /.(?:html|js|css|glb)$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
 
+function lanUrls(preferredAddress) {
+  const urls = new Set();
+  const localPort = server.address().port;
+  const interfaces = Object.values(networkInterfaces()).flat()
+    .filter(info => info.family === 'IPv4' && !info.internal);
+  const privateAddress = address => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address);
+  const rank = address => address === preferredAddress ? 2 : Number(privateAddress(address));
+  for (const { address } of interfaces.sort((a, b) => rank(b.address) - rank(a.address))) {
+    urls.add('http://' + address + ':' + localPort + '/');
+  }
+  return [...urls];
+}
+
 const server = createServer(async (req, res) => {
   try {
-    const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    const url = new URL(req.url, 'http://localhost');
+    const path = decodeURIComponent(url.pathname);
+    if (lan && req.method === 'GET' && path === '/lan-invite.svg') {
+      const address = url.searchParams.get('address');
+      const room = url.searchParams.get('room');
+      if (!lanUrls().includes(address) || !rooms.has(room)) {
+        res.writeHead(404).end();
+        return;
+      }
+      const invite = new URL(address);
+      invite.searchParams.set('room', room);
+      const qr = qrcode(0, 'M');
+      qr.addData(invite.href);
+      qr.make();
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      res.end(qr.createSvgTag({ scalable: true }));
+      return;
+    }
     if (path === '/healthz' && ['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(req.method === 'HEAD' ? undefined : 'ok\n');
@@ -76,7 +109,10 @@ server.on('upgrade', (req, socket, head) => {
     socket.end();
     return;
   }
-  sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws));
+  sockets.handleUpgrade(req, socket, head, ws => {
+    ws.localAddress = req.socket.localAddress;
+    sockets.emit('connection', ws);
+  });
 });
 
 function addPlayer(socket, room, token) {
@@ -93,7 +129,8 @@ function addPlayer(socket, room, token) {
   socket.room = room;
   socket.player = member;
   if (!room.hostId) room.hostId = id;
-  send(socket, { type: 'joined', id, room: room.code, token: member.token });
+  send(socket, { type: 'joined', id, room: room.code, token: member.token,
+    lanUrls: lan ? lanUrls(socket.localAddress) : [] });
   lobby(room);
 }
 
@@ -300,10 +337,18 @@ setInterval(() => {
 }, 8);
 
 server.listen(port, host, () => {
-  console.log('Local: http://127.0.0.1:' + port);
+  const local = 'http://127.0.0.1:' + server.address().port + '/';
+  console.log('Local: ' + local);
   if (lan) {
-    for (const info of Object.values(networkInterfaces()).flat()) {
-      if (info.family === 'IPv4' && !info.internal) console.log('Wi-Fi: http://' + info.address + ':' + port);
-    }
+    for (const url of lanUrls()) console.log('Wi-Fi: ' + url);
+  }
+  if (process.argv.includes('--open')) {
+    const page = new URL('?lan=1', local).href;
+    const [command, ...args] = {
+      darwin: ['open', page], win32: ['rundll32', 'url.dll,FileProtocolHandler', page],
+    }[process.platform] ?? ['xdg-open', page];
+    const opener = spawn(command, args, { stdio: 'ignore' });
+    opener.on('error', () => console.log('Open: ' + page));
+    opener.on('exit', code => { if (code) console.log('Open: ' + page); });
   }
 });

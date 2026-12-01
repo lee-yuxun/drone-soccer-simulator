@@ -90,9 +90,17 @@ table{width:100%;border-collapse:collapse;font-size:.88rem}
 td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .seats div{display:grid;gap:6px}.seats h3{margin:0;font-size:.94rem}.seats button{white-space:normal}
-#lan-status{min-height:25px;color:var(--muted);overflow-wrap:anywhere}
+#lan-status:not(:empty){min-height:25px;color:var(--muted);overflow-wrap:anywhere}
 .room-endpoint{display:grid;gap:5px;font-size:.88rem}
 #lan-server{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:5px;background:#0d1622;color:var(--text)}
+.room-form,.room-invite-link{display:grid;gap:8px;justify-items:start}
+.room-form label,.room-invite-link label{display:grid;width:100%;gap:4px;font-size:.88rem}
+.room-form input,.room-invite-link input{width:100%}
+.room-invite{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:8px}
+.room-invite img{display:block;flex:none;background:#fff;border-radius:8px}
+.room-invite-link{flex:1 1 180px;min-width:0}
+.room-invite-link p{margin:0;color:var(--muted);font-size:.88rem}
+.room-invite-link select{width:100%}
 #goal-list{display:grid;gap:6px;margin-top:10px}
 #goal-list button{text-align:left}
 .replay{margin-top:13px}.replay-row input{flex:1 1 160px}.replay p{color:var(--muted);margin:6px 0;}

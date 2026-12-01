@@ -189,12 +189,21 @@ try {
     'Rule practice did not start the real flight drill');
   await click('[data-dialog=lan-dialog]');
   if (await evaluate("!document.body.hasAttribute('data-static-host')")) {
+    assert.equal(await evaluate("document.querySelector('#lan-advanced').open"), false);
     await click('#lan-create');
     await waitUntil("!document.querySelector('#lan-lobby').hidden && document.querySelector('#lan-start').disabled && " +
       "document.querySelector('#lan-room').textContent.includes('3 對 3 對戰')", 'Browser competitive room failed');
+    if (process.env.SIM_TEST_LAN_INVITE === '1') {
+      await waitUntil("!document.querySelector('#lan-qr').hidden && document.querySelector('#lan-qr').naturalWidth > 0",
+        'Host should get a scannable room QR code');
+      assert.equal(await evaluate(`(() => {
+        const url = new URL(document.querySelector('#lan-share-url').value);
+        return url.origin !== location.origin && /^[0-9A-F]{4}$/.test(url.searchParams.get('room')) && !url.searchParams.has('server');
+      })()`), true);
+    }
     await click('#lan-leave');
   } else {
-    assert.equal(await evaluate("!!document.querySelector('#lan-server')"), true);
+    assert.equal(await evaluate("!document.querySelector('#lan-public-help').hidden && document.querySelector('#lan-room-controls').hidden"), true);
   }
   await click('#lan-dialog [data-close]');
   await click('[data-mode=free]');

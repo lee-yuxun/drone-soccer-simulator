@@ -8,11 +8,13 @@
     "build:pages": "node scripts/build-pages.mjs",
     "preview": "node scripts/server.mjs",
     "start": "node scripts/server.mjs",
+    "lan": "node scripts/server.mjs --lan --open",
     "test": "node --test",
     "test:browser": "node scripts/check-browser.mjs",
     "test:lan": "node scripts/check-lan.mjs"
   },
   "dependencies": {
+    "qrcode-generator": "2.0.4",
     "three": "0.170.0",
     "ws": "8.21.1"
   }

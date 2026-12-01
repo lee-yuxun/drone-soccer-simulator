@@ -19,7 +19,7 @@
     <button type="button" data-mode="free" aria-pressed="true">自由飛行</button>
     <button type="button" data-mode="training" aria-pressed="false">30 級訓練</button>
     <button type="button" data-mode="match" aria-pressed="false">對戰</button>
-    <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">聯機對戰</button>
+    <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">區網對戰</button>
   </nav>
   <div class="utilities">
     <button type="button" data-dialog="rules-dialog">規則教學</button>
@@ -229,21 +229,44 @@
   <button type="button" class="primary" id="confirm-check" disabled>確認完成巡檢</button>
 </dialog>
 <dialog id="lan-dialog">
-  <div class="dialog-head"><h2>聯機對戰</h2><button type="button" data-close>關閉</button></div>
+  <div class="dialog-head"><h2>區網對戰</h2><button type="button" data-close>關閉</button></div>
   <div id="lan-status" role="status"></div>
   <button type="button" id="lan-cancel-reconnect" hidden>取消重連</button>
   <section id="lan-entry">
-    <p>3 對 3 對戰需六名飛手就位。練習房可由 AI 補位。</p>
-    <label class="room-endpoint">連線伺服器 <input id="lan-server" type="url" maxlength="256" placeholder="wss://伺服器網址/room" spellcheck="false"></label>
-    <div class="button-row"><label>房間類型 <select id="lan-size"><option value="online">3 對 3 對戰</option><option value="3">3 對 3 練習</option><option value="5">5 對 5 練習</option></select></label><button type="button" class="primary" id="lan-create">建立房間</button></div>
-    <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" required></label><button type="submit">加入房間</button></form>
+    <div id="lan-public-help" hidden>
+      <p>房主在電腦執行 <code>npm run lan</code> 並建立房間。其他玩家連上同一個 Wi‑Fi，掃描邀請 QR Code 或開啟房主分享的連結。<a href="https://github.com/lee-yuxun/drone-soccer-simulator#同一區網對戰">房主首次設定</a></p>
+      <form id="lan-host-form" class="room-form">
+        <label>房主分享的網址 <input id="lan-host-url" type="text" inputmode="url" maxlength="256" placeholder="http://192.168.1.10:8766/" spellcheck="false" required></label>
+        <button type="submit" class="primary">開啟房主頁面</button>
+      </form>
+    </div>
+    <div id="lan-room-controls">
+      <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
+      <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
+    </div>
+    <details id="lan-advanced">
+      <summary>進階連線與練習房</summary>
+      <label class="room-endpoint">外部 WSS 伺服器 <input id="lan-server" type="url" maxlength="256" placeholder="wss://伺服器網址/room" spellcheck="false"></label>
+      <div class="button-row" id="lan-practice"><label>練習房 <select id="lan-size"><option value="3">3 對 3 練習</option><option value="5">5 對 5 練習</option></select></label><button type="button" id="lan-create-practice">建立練習房</button></div>
+    </details>
   </section>
   <section id="lan-lobby" hidden>
     <p id="lan-room"></p>
-    <div class="button-row"><button type="button" id="lan-invite">複製邀請連結</button><button type="button" id="lan-return" hidden>返回比賽</button></div>
+    <details id="lan-share">
+      <summary>邀請玩家</summary>
+      <div class="room-invite">
+        <img id="lan-qr" width="144" height="144" alt="掃描 QR Code 加入房間" hidden>
+        <div class="room-invite-link">
+          <p id="lan-share-copy"></p>
+          <label id="lan-address-label" hidden>房主網路 <select id="lan-address"></select></label>
+          <label>邀請連結 <input id="lan-share-url" type="text" readonly></label>
+          <button type="button" id="lan-invite">複製邀請連結</button>
+        </div>
+      </div>
+    </details>
     <div id="seats" class="seats"></div>
     <div id="room-options" class="form-grid"></div>
-    <div class="button-row"><button type="button" id="lan-watch">觀戰席</button><button type="button" id="lan-ready">準備</button><button type="button" id="lan-start" class="primary">開始比賽</button><button type="button" id="lan-leave">離開房間</button></div>
+    <div class="button-row"><button type="button" id="lan-watch">觀戰席</button><button type="button" id="lan-ready">準備</button><button type="button" id="lan-start" class="primary">開始比賽</button><button type="button" id="lan-return" hidden>返回比賽</button><button type="button" id="lan-leave">離開房間</button></div>
   </section>
 </dialog>
 <dialog id="records-dialog">
