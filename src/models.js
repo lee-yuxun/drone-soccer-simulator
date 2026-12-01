@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { takeoffArea } from './sim/config.js';
 
 const v = (x, y, z) => new T.Vector3(x, y, z);
 const up = v(0, 1, 0);
@@ -101,10 +102,19 @@ export function createArena(scene, dimensions = arenaDimensions, { meshNet = tru
     box(floor, 'Turf strip', surface, -length / 2 + (stripe + .5) * stripeWidth, -.0015, 0, stripeWidth, .003, width);
   }
   const paint = material(0xe5edd9, .85);
+  const takeoffPaint = [material(0xff9185, .83), material(0x90bbff, .83)];
+  const { depth: launchDepth, span: launchSpan } = takeoffArea;
   for (const side of [-1, 1]) {
     box(floor, 'End line', paint, side * (length / 2 - .02), .003, 0, .025, .001, width - .04);
     box(floor, 'Touch line', paint, 0, .0045, side * (width / 2 - .02), length - .04, .001, .025);
     box(floor, 'Goal zone line', paint, side * (length / 2 - goalInset), .003, 0, .021, .001, width - .04);
+    const baseline = length / 2 - .02;
+    const launchPaint = takeoffPaint[side < 0 ? 0 : 1];
+    box(floor, 'Takeoff line', launchPaint, side * (baseline - launchDepth), .006, 0, .025, .001, launchSpan);
+    for (const edge of [-1, 1]) {
+      box(floor, 'Takeoff area edge', launchPaint, side * (baseline - launchDepth / 2 + .006), .006,
+        edge * (launchSpan / 2 - .0125), launchDepth - .012, .001, .025);
+    }
   }
   box(floor, 'Halfway line', paint, 0, .003, 0, .026, .001, width - .04);
   place(floor, 'Centre circle', ringFace(.432, .45, .001), paint, 0, .0045, 0).rotation.x = -Math.PI / 2;

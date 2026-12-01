@@ -187,72 +187,31 @@ try {
   await click('#rules-practice');
   await waitUntil("!document.getElementById('rules-dialog').open && document.getElementById('level').value === '9'",
     'Rule practice did not start the real flight drill');
-  if (await evaluate("!document.querySelector('[data-dialog=lan-dialog]').hidden")) {
-    await click('[data-dialog=lan-dialog]');
+  await click('[data-dialog=lan-dialog]');
+  if (await evaluate("!document.body.hasAttribute('data-static-host')")) {
     await click('#lan-create');
-    await waitUntil("!document.querySelector('#lan-lobby').hidden", 'Browser room failed');
+    await waitUntil("!document.querySelector('#lan-lobby').hidden && document.querySelector('#lan-start').disabled && " +
+      "document.querySelector('#lan-room').textContent.includes('3 對 3 對戰')", 'Browser competitive room failed');
     await click('#lan-leave');
-    await click('#lan-dialog [data-close]');
   } else {
-    await click('[data-mode=free]');
+    assert.equal(await evaluate("!!document.querySelector('#lan-server')"), true);
   }
-  await command('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
-  async function touchLayout(width, height) {
+  await click('#lan-dialog [data-close]');
+  await click('[data-mode=free]');
+  await select('camera', 'goal');
+  await waitUntil("document.querySelector('#camera').selectedOptions[0].textContent === '我方球門後方'", 'Home goal view is missing');
+  await command('Emulation.setTouchEmulationEnabled', { enabled: true });
+  for (const [width, height, name] of [[390, 844, 'narrow'], [844, 390, 'landscape'], [834, 1194, 'tablet']]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });
-    await evaluate("window.scrollTo({top:0,behavior:'instant'})");
-    await waitUntil(`innerWidth === ${width} && !document.getElementById('small-sticks').hidden &&
-      document.documentElement.scrollWidth <= ${width}`, 'Touch layout did not fit');
-    const rect = id => evaluate(`document.getElementById('${id}').getBoundingClientRect().toJSON()`);
-    const [left, right] = await Promise.all([rect('left-pocket'), rect('right-pocket')]);
-    assert.ok(left.right < width / 2 && right.left > width / 2, 'Each thumb should have a separate side');
-    assert.ok(left.width >= 82 && right.width >= 82, 'Touch targets are too small');
-    return { left, right };
+    await waitUntil(`innerWidth === ${width} && document.documentElement.scrollWidth <= ${width}`,
+      'Mobile flight view should fit');
+    assert.equal(await evaluate("document.querySelector('#small-sticks, #virtual-controls, .float-stick') === null"), true);
+    assert.equal(await evaluate("!!document.querySelector('#controller-button')"), true);
+    await capture(name);
   }
-  const portrait = await touchLayout(390, 844);
-  await click('#arm');
-  const touch = (rect, id, x, y) => ({ id, x: Math.floor(rect.x + rect.width * x),
-    y: Math.floor(rect.y + rect.height * y) });
-  const left = touch(portrait.left, 1, .5, .18);
-  const right = touch(portrait.right, 2, .81, .5);
-  assert.equal(await evaluate(`document.elementFromPoint(${left.x}, ${left.y})?.id`), 'left-pocket');
-  assert.equal(await evaluate(`document.elementFromPoint(${right.x}, ${right.y})?.id`), 'right-pocket');
-  await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [left, right] });
-  await waitUntil("document.querySelectorAll('.stick[data-held]').length === 2 && " +
-    "Number(document.getElementById('altitude').textContent) > .65 && " +
-    "Number(document.getElementById('right-stick').style.getPropertyValue('--stick-x')) > .3",
-  'Two touch inputs should steer and lift simultaneously');
-  await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await waitUntil("!document.querySelector('.stick[data-held]')", 'Touch inputs did not return to neutral');
-  await click('[data-dialog=settings-dialog]');
-  await click('[data-stick-mode="1"]');
-  await click('#settings-dialog [data-close]');
-  await click('#reset');
-  await click('#arm');
-  const stage = await evaluate("document.getElementById('stage').getBoundingClientRect().toJSON()");
-  const origins = [touch(stage, 13, .30, .47), touch(stage, 14, .72, .47)];
-  await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: origins });
-  await waitUntil("!document.getElementById('left-float').hidden && !document.getElementById('right-float').hidden",
-    'Floating pads did not appear at independent touch points');
-  await command('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [
-    { ...origins[0], x: origins[0].x + 24 }, { ...origins[1], y: origins[1].y - 40 },
-  ] });
-  await waitUntil("Number(document.getElementById('altitude').textContent) > .65",
-    'Mode 1 floating right stick did not control throttle');
-  await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await waitUntil("document.getElementById('left-float').hidden && document.getElementById('right-float').hidden",
-    'Floating pads did not release');
   await click('[data-dialog=settings-dialog]');
   await click('[data-stick-mode="2"]');
   await click('#settings-dialog [data-close]');
-  await capture('narrow');
-  await touchLayout(844, 390);
-  await capture('landscape');
-  await touchLayout(834, 1194);
-  await capture('tablet');
-  await click('#virtual-controls');
-  assert.equal(await evaluate("document.getElementById('small-sticks').hidden"), true);
-  await click('#virtual-controls');
-  await click('#reset');
 
   await evaluate(`
     window.testPad = {id:'ELRS mock ' + crypto.randomUUID(), index:0, mapping:'', connected:true, axes:[0,0,0,0,1,-1], buttons:[]};
@@ -275,11 +234,10 @@ try {
   await evaluate('window.testPad.axes[2]=.94');
   await waitUntil("Number(document.getElementById('altitude').textContent) > .65", 'Calibrated ELRS throttle did not take off');
   await evaluate('window.testPad.connected=false');
-  await waitUntil("!document.getElementById('controller-button').hasAttribute('data-connected') && " +
-    "Number(document.getElementById('left-stick').style.getPropertyValue('--stick-y')) === 0",
-  'Disconnect should clear the selected controller input');
+  await waitUntil("!document.getElementById('controller-button').hasAttribute('data-connected')",
+    'Disconnect should clear the selected controller');
   assert.deepEqual(errors, []);
-  console.log('Chrome: default rear chase, solo striker and defender selection, grounded training, same-device versus and co-op, animated rules, quiz and real practice, fixed and floating dual touch in Mode 1/2, ELRS calibration and disconnect, and goal replay; no rendering or runtime errors.');
+  console.log('Chrome: default rear chase, solo striker and defender selection, grounded training, same-device versus and co-op, animated rules, quiz and real practice, mobile view without virtual controls, ELRS calibration and disconnect, and goal replay; no rendering or runtime errors.');
 } finally {
   socket.close();
 }

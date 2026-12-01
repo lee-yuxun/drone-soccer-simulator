@@ -11,9 +11,10 @@ import { clamp, neutral } from '../src/sim/flight.js';
 import { profiles, rolesFor, STEP } from '../src/sim/config.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const port = Number(process.env.SIM_PORT ?? 8766);
+const port = Number(process.env.SIM_PORT ?? process.env.PORT ?? 8766);
 const lan = process.argv.includes('--lan');
-const host = lan ? '0.0.0.0' : '127.0.0.1';
+const host = process.env.SIM_HOST ?? (lan ? '0.0.0.0' : '127.0.0.1');
+const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const files = /.(?:html|js|css|glb)$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
@@ -21,6 +22,11 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const server = createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (path === '/healthz' && ['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(req.method === 'HEAD' ? undefined : 'ok\n');
+      return;
+    }
     const publicPaths = /^(?:\/(?:index|models)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
     if (!files.test(route) || !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
@@ -56,7 +62,7 @@ const send = (socket, value) => {
 const error = (socket, message) => send(socket, { type: 'error', message });
 const publicSeat = ({ id, team, role, ready, socket }) => ({ id, team, role, ready, online: Boolean(socket) });
 const lobby = room => {
-  const packet = { type: 'lobby', room: room.code, size: room.size, hostId: room.hostId,
+  const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
     members: [...room.members.values()].map(publicSeat) };
   for (const member of room.members.values()) send(member.socket, packet);
@@ -65,12 +71,17 @@ const lobby = room => {
 server.on('upgrade', (req, socket, head) => {
   const origin = req.headers.origin;
   const sameOrigin = !origin || origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
-  if (req.url !== '/room' || !sameOrigin) { socket.destroy(); return; }
+  if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) || sockets.clients.size >= 200) {
+    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    socket.end();
+    return;
+  }
   sockets.handleUpgrade(req, socket, head, ws => sockets.emit('connection', ws));
 });
 
 function addPlayer(socket, room, token) {
   const restored = token && [...room.members.values()].find(member => member.token === token);
+  if (token && !restored) return error(socket, '席位保留時間已過，請重新加入。');
   if (!restored && room.members.size >= 20) return error(socket, '房間已滿。');
   const id = restored?.id ?? 'P-' + code(3);
   const member = restored ?? { id, token: code(16), team: null, role: null, ready: false };
@@ -119,7 +130,9 @@ function handle(socket, msg) {
     if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
     let roomCode;
     do roomCode = code(2); while (rooms.has(roomCode));
-    const room = { code: roomCode, size: msg.size === 5 ? 5 : 3, members: new Map(), created: Date.now() };
+    const competitive = msg.competitive === true;
+    const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive,
+      members: new Map(), created: Date.now() };
     rooms.set(room.code, room);
     return addPlayer(socket, room);
   }
@@ -129,7 +142,7 @@ function handle(socket, msg) {
     return addPlayer(socket, room, msg.token);
   }
   const { room, player } = socket;
-  if (!player) return;
+  if (!player || player.socket !== socket) return;
   const running = room.game && room.game.phase !== 'finished';
   switch (msg.type) {
     case 'leave': leave(socket, true); break;
@@ -146,7 +159,7 @@ function handle(socket, msg) {
       break;
     }
     case 'size':
-      if (player.id !== room.hostId || running) return;
+      if (room.competitive || player.id !== room.hostId || running) return;
       room.size = msg.size === 5 ? 5 : 3;
       for (const member of room.members.values()) {
         if (!rolesFor(room.size).includes(member.role)) { member.team = null; member.role = null; }
@@ -160,6 +173,7 @@ function handle(socket, msg) {
     case 'start': {
       if (player.id !== room.hostId || running) return;
       const roster = [...room.members.values()].filter(member => member.socket && member.team != null);
+      if (room.competitive && roster.length !== 6) return error(socket, '3 對 3 對戰需六名線上飛手就位。');
       if (!roster.length || roster.some(member => !member.ready)) return error(socket, '至少一名飛手入席，且所有已入席的線上飛手都須準備。');
       const profileId = Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;
@@ -207,6 +221,9 @@ sockets.on('connection', socket => {
   let budget = 0;
   let windowTime = Date.now();
   socket.on('error', () => {});
+  socket.alive = true;
+  socket.joinedBy = Date.now() + 20000;
+  socket.on('pong', () => { socket.alive = true; });
   socket.on('message', raw => {
     if (Date.now() - windowTime > 1000) { windowTime = Date.now(); budget = 0; }
     if (++budget > 85) return;
@@ -220,6 +237,18 @@ sockets.on('connection', socket => {
   socket.on('close', () => leave(socket, false));
 });
 
+// Protocol pings detect connections that vanished without a close frame.
+setInterval(() => {
+  for (const socket of sockets.clients) {
+    if (!socket.alive || (!socket.player && Date.now() > socket.joinedBy)) {
+      socket.terminate();
+      continue;
+    }
+    socket.alive = false;
+    socket.ping();
+  }
+}, 10000).unref();
+
 let previous = performance.now();
 let accumulator = 0;
 let broadcast = 0;
@@ -232,9 +261,10 @@ setInterval(() => {
     for (const room of rooms.values()) {
       if (room.game) {
         const inputs = {};
-        for (const member of room.members.values()) {
-          const drone = room.game.drones.find(drone => drone.id === member.id);
-          if (drone) drone.ai = !member.socket && wallTime - member.away > 750;
+        for (const drone of room.game.drones) {
+          const member = room.members.get(drone.id);
+          drone.ai = !member || (!member.socket && wallTime - member.away > 750);
+          if (!member) continue;
           if (member.settings) room.game.seatSettings[member.id] = member.settings;
           if (member.lastInput && wallTime - member.lastInput < 350) inputs[member.id] = member.input;
         }

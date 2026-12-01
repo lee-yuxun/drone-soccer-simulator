@@ -13,11 +13,6 @@ export function padInstruction(slot, mode) {
   return padBindings[slot].instruction;
 }
 
-export function touchAxis(side, mode) {
-  return side === 'left' ? { x: 'yaw', y: mode === 1 ? 'pitch' : 'throttle' } :
-    { x: 'roll', y: mode === 1 ? 'throttle' : 'pitch' };
-}
-
 export function padValues(profile, axes) {
   const input = neutral();
   if (!profile) return input;

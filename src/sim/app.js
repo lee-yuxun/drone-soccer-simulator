@@ -2,7 +2,7 @@ import { $, button, make, store, read, download, csv, makeAudio, makeInput, huma
 import { controlDefaults, courseDefaults, field, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
 import { neutral } from './flight.js';
-import { padBindings, padInstruction, padValues, touchAxis } from './gamepad.js';
+import { padBindings, padInstruction, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
 import { createView } from './view.js';
@@ -17,11 +17,10 @@ const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'sol
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單人練習賽', versus: '同機雙人對抗', coop: '同機雙人合作' };
-const touchNames = { yaw: '偏航', throttle: '油門', roll: '滾轉', pitch: '俯仰' };
 const ui = {};
 for (const id of ['red-score', 'blue-score', 'time-label', 'clock', 'role-tag', 'banner', 'altitude', 'speed',
   'collisions', 'event-toast', 'arm', 'reset', 'turtle', 'pause', 'stop', 'mode-title', 'mode-copy', 'flight-status',
-  'input-status', 'field-status', 'mode-extra', 'left-stick', 'right-stick', 'pitch', 'roll', 'heading']) ui[id] = $(id);
+  'input-status', 'field-status', 'mode-extra', 'pitch', 'roll', 'heading']) ui[id] = $(id);
 let view;
 try {
   view = createView($('stage'));
@@ -63,20 +62,6 @@ let calibrationState;
 let localPausedBeforeReplay = false;
 let timing = {};
 const input = makeInput(controls, action, saveControls);
-const touchLayout = matchMedia('(any-pointer: coarse), (max-width: 690px)');
-let virtualOverride;
-function updateVirtualControls() {
-  const shown = virtualOverride ?? touchLayout.matches;
-  $('small-sticks').hidden = !shown;
-  $('virtual-controls').setAttribute('aria-pressed', String(shown));
-  if (!shown) input.clearVirtual();
-}
-touchLayout.addEventListener('change', updateVirtualControls);
-$('virtual-controls').onclick = () => {
-  virtualOverride = $('small-sticks').hidden;
-  updateVirtualControls();
-};
-updateVirtualControls();
 const replay = makeReplay(view, () => {
   if (cameraBeforeReplay === undefined) {
     cameraBeforeReplay = camera;
@@ -282,19 +267,13 @@ function updateHud(now) {
     training ? Math.ceil(Math.max(0, training.level.limit * training.settings.timeScale - training.elapsed)) : state.time;
   setText(ui['time-label'], timerLabel);
   setText(ui.clock, clock(timerValue));
-  setText(ui['role-tag'], player ? (player.team ? '◆ ' : '▲ ') + TEAM_NAMES[player.team] + ' · ' +
-    ROLE_NAMES[player.role] : '觀戰席');
+  const role = player ? (player.team ? '◆ ' : '▲ ') + TEAM_NAMES[player.team] + ' · ' + ROLE_NAMES[player.role] : '觀戰席';
+  setText(ui['role-tag'], role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
   ui['role-tag'].hidden = Boolean(training);
   ui['role-tag'].style.color = player?.team === 1 ? 'var(--blue)' : '';
   setText(ui.altitude, (player?.p.y ?? 0).toFixed(2));
   setText(ui.speed, Math.hypot(...Object.values(player?.v ?? { x: 0, y: 0, z: 0 })).toFixed(2));
   setText(ui.collisions, player?.collisions ?? 0);
-  const values = player?.input ?? neutral();
-  for (const side of ['left', 'right']) {
-    const axes = touchAxis(side, controls.stickMode);
-    ui[side + '-stick'].style.setProperty('--stick-x', values[axes.x]);
-    ui[side + '-stick'].style.setProperty('--stick-y', -values[axes.y]);
-  }
   const partner = isShared() ? state.drones.find(drone => drone.id === secondPilotId) : null;
   $('shared-hud').hidden = !partner;
   if (partner) {
@@ -321,7 +300,7 @@ function updateHud(now) {
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || replay.active;
   ui.stop.disabled = !player?.active || !player.armed || finishedTraining || replay.active;
   ui.reset.disabled = mode === 'lan' || replay.active;
-  const padSource = input.pad ? input.profile ? 'ELRS／手把' : '手把待校正' : $('small-sticks').hidden ? '鍵盤' : '鍵盤／觸控';
+  const padSource = input.pad ? input.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
   setText(ui['input-status'], padSource + (mode === 'lan' ? ' · ' +
     (lan.online ? lan.latency + ' ms' : '離線') : ''));
   $('controller-button').toggleAttribute('data-connected', Boolean(input.profile));
@@ -417,7 +396,7 @@ function renderMode() {
     selectorSlot.append(selector);
   } else if (mode === 'match' || mode === 'lan') {
     const state = stateNow();
-    setText(ui['mode-title'], mode === 'lan' ? '區網比賽' : matchNames[local.matchKind]);
+    setText(ui['mode-title'], mode === 'lan' ? '聯機比賽' : matchNames[local.matchKind]);
     setText(ui['mode-copy'], (profiles[state.profileId]?.name ?? '') + ' · 先贏兩局。' +
       (mode === 'match' ? isShared() ? ' 玩家 2 使用 I／K 升降、J／L 偏航、U／O 前後、Y／P 左右，M 解鎖。' : ' AI 訓練輔助。' : ' 由房主伺服器同步。'));
     timing.sets = make('p');
@@ -474,14 +453,7 @@ function saveResult(training) {
   }
 }
 
-function labelTouchControls() {
-  for (const side of ['left', 'right']) {
-    const axes = touchAxis(side, controls.stickMode);
-    const label = touchNames[axes.y] + ' · ' + touchNames[axes.x];
-    setText($(side + '-controls-label'), label);
-    $(side + '-pocket').setAttribute('aria-label', label);
-  }
-  setText($('virtual-controls'), '雙搖桿 · Mode ' + controls.stickMode);
+function labelControllerCalibration() {
   setText($('pad-calibrate'), '開始 Mode ' + controls.stickMode + ' 校正');
 }
 
@@ -695,7 +667,7 @@ function settingChoices(title, id, choices, selected, change) {
   return row;
 }
 
-labelTouchControls();
+labelControllerCalibration();
 const advancedFlight = make('details');
 const flightAdjustments = make('div', '', { class: 'form-grid' });
 flightAdjustments.append(
@@ -707,14 +679,14 @@ flightAdjustments.append(
 );
 advancedFlight.append(make('summary', '進階飛行調校'), flightAdjustments);
 $('flight-settings').replaceChildren(
-  settingChoices('雙搖桿配置', 'stick-mode', [
+  settingChoices('實體遙控器配置', 'stick-mode', [
     [2, '美國手 · Mode 2', '左手油門、右手俯仰'],
     [1, '日本手 · Mode 1', '右手油門、左手俯仰'],
   ], controls.stickMode, value => {
     input.clear();
     input.cancelCalibration();
     controls.stickMode = value;
-    labelTouchControls();
+    labelControllerCalibration();
     saveControls();
   }),
   settingChoices('飛行輔助', 'flight-assist', [
@@ -849,6 +821,7 @@ table($('rules-body'), [], [
   ['F9A-B 護框標稱 20 cm、上限 22 cm；含電池 ≤300 g', '使用直徑 20 cm 的球形碰撞體；重量為簡化模型參考值', '部分對照'],
   ['最多四個馬達、最高 4S、槳長上限 3 吋且禁金屬槳', '四旋翼視覺模型', '硬體規格參考'],
   ['標準飛行區 6 × 3 × 3 m', '預設 6 × 3 × 3 m；4 m 高與部分加寬訓練場', '符合／課程自訂'],
+  ['兩側底線中央須標示起飛區，F9A-B 寬度不超過 1 m', '紅藍起飛區各寬 1 m、深 0.45 m，比賽飛手從區內起飛', '符合／課程尺寸'],
   ['球門建議外徑 70 cm、內徑 40 cm、厚度 ≤10 cm，底線內 1 m', '比賽使用 70／40／10 cm、離地 2 m 及底線內 1 m', '符合場地尺寸'],
   ['每隊 3–5 人，雙方人數相同。系列賽另見賽事公告', '3v3 或 5v5，空位由 AI 補上', '主辦單位可設定／課程 AI'],
   ['僅 Striker 可得分；整顆無人機向對手底線穿越', '檢查隊伍、角色、方向與完整穿越', '符合'],
@@ -866,6 +839,11 @@ mountRulesLesson(level => {
   openMode('training');
 });
 matchOptions($('room-options'), true);
+$('lan-return').onclick = () => {
+  if (!remote) return;
+  $('lan-dialog').close();
+  openMode('lan');
+};
 savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
 openMode('free');
 lan.restore();

@@ -78,6 +78,13 @@ export function chasePose(position, yaw, field) {
   return { eye, target };
 }
 
+export function homeGoalPose(field, team = 0) {
+  const side = team === 1 ? 1 : -1;
+  const height = Math.min(field.height * .7, 2.4);
+  return { eye: vector(side * (field.length / 2 + Math.max(1.14, field.width * .38)), height, 0),
+    target: vector(0, height * 2 / 3, 0) };
+}
+
 export function createView(container) {
   const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -283,7 +290,8 @@ export function createView(container) {
 
   function cameraStep(state, own, dt) {
     const size = Math.max(state.field.length / 6, state.field.width / 3.8, state.field.height / 3.9, 1);
-    const player = state.drones.find(drone => drone.id === own && drone.active) ??
+    const ownDrone = state.drones.find(drone => drone.id === own);
+    const player = (ownDrone?.active ? ownDrone : null) ??
       state.drones.find(drone => drone.active && drone.role === 'striker') ??
       state.drones.find(drone => drone.active);
     const look = vector(0, state.field.height * .40, 0);
@@ -295,8 +303,9 @@ export function createView(container) {
       position = vector(0, 7.7 * size * Math.max(1, 1 / camera.aspect), .001);
       look.y = 0;
     } else if (view === 'goal') {
-      position = vector(state.field.length * .69, 2.1, 0);
-      look.y = 1.4;
+      const pose = homeGoalPose(state.field, ownDrone?.team);
+      position = pose.eye;
+      look.copy(pose.target);
     } else if (player && ['follow', 'fpv'].includes(view)) {
       const c = Math.cos(player.yaw), s = Math.sin(player.yaw);
       const point = droneMeshes.get(player.id)?.wrapper.position ?? toVec(player.p);

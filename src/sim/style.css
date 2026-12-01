@@ -50,31 +50,6 @@ kbd{font:600 .72rem ui-monospace,monospace;padding:2px 4px;border-radius:3px;bac
 .dialog-head+p{color:var(--muted)}
 .data-row{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:7px 0;font-size:.84rem}.data-row span{color:var(--muted)}
 .card-heading{display:flex;justify-content:space-between;align-items:center;gap:9px}
-.stick {
-  width: var(--stick-size);
-  height: var(--stick-size);
-  position: relative;
-  border: 1px solid #637b96;
-  border-radius: 50%;
-  background: linear-gradient(90deg, transparent 49%, #58748a55 49% 51%, transparent 51%),
-    linear-gradient(transparent 49%, #58748a55 49% 51%, transparent 51%), #0c1522eb;
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
-}
-.stick[data-held] { border-color: var(--accent); cursor: grabbing; }
-.stick i {
-  pointer-events: none;
-  position: absolute;
-  width: 24%;
-  aspect-ratio: 1;
-  left: calc(50% + var(--stick-x, 0) * 34%);
-  top: calc(50% + var(--stick-y, 0) * 34%);
-  transform: translate(-50%, -50%);
-  background: var(--accent);
-  border-radius: 50%;
-}
 .attitude{display:flex;justify-content:space-between;gap:4px;border-top:1px solid var(--line);padding-top:7px;font-size:.75rem;color:var(--muted)}
 .attitude b{color:var(--text)}
 #mode-extra label{display:grid;gap:4px;margin-top:7px;font-size:.84rem}
@@ -110,7 +85,9 @@ table{width:100%;border-collapse:collapse;font-size:.88rem}
 td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .seats div{display:grid;gap:6px}.seats h3{margin:0;font-size:.94rem}.seats button{white-space:normal}
-#lan-status{min-height:25px;color:var(--muted)}
+#lan-status{min-height:25px;color:var(--muted);overflow-wrap:anywhere}
+.room-endpoint{display:grid;gap:5px;font-size:.88rem}
+#lan-server{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:5px;background:#0d1622;color:var(--text)}
 #goal-list{display:grid;gap:6px;margin-top:10px}
 #goal-list button{text-align:left}
 .replay{margin-top:13px}.replay-row input{flex:1 1 160px}.replay p{color:var(--muted);margin:6px 0;}
@@ -130,15 +107,6 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 .training-controls label{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center}
 .training-controls select{max-width:100%;padding:5px 8px}
 .flight-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));column-gap:14px}
-#small-sticks {
-  --stick-size: clamp(88px, 24vw, 132px);
-  display: flex;
-  justify-content: space-between;
-  padding: 9px max(15px, env(safe-area-inset-right)) 8px max(15px, env(safe-area-inset-left));
-  background: #101b29;
-  border-bottom: 1px solid var(--line);
-}
-.stick-control { display: grid; justify-items: center; gap: 4px; color: var(--muted); font-size: .78rem; }
 .pad-device { display: grid; gap: 4px; }
 .pad-device select { width: 100%; }
 .pad-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 12px; }
@@ -160,9 +128,6 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
   .telemetry div{min-width:48px;padding:0 4px}
   .topbar button{padding-block:7px;min-height:36px}
 }
-@media (orientation: portrait) and (max-width: 690px) {
-  .cockpit:has(#small-sticks:not([hidden])) .viewport { height: clamp(250px, 48svh, 520px); }
-}
 @media (orientation: landscape) and (max-height: 550px) {
   .cockpit { position: relative; }
   .viewport { height: clamp(205px, calc(100svh - 175px), 350px); }
@@ -170,28 +135,14 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
   .shell { padding-top: 8px; }
   .statbar { min-height: 46px; }
   .team strong,.timebox strong { font-size: 1.35rem; }
-  #small-sticks {
-    --stick-size: clamp(82px, 24svh, 106px);
-    padding-block: 0;
-    background: transparent;
-    border: 0;
-    pointer-events: none;
-  }
-  #small-sticks .stick { pointer-events: auto; }
-  .cockpit:has(#small-sticks:not([hidden])) .telemetry { left: 50%; transform: translateX(-50%); }
-  .cockpit:has(#small-sticks:not([hidden])) .toast { bottom: 66px; right: 50%; transform: translateX(50%); }
   .actionbar { padding-block: 8px; }
   .cockpit { display: grid; grid-template-columns: minmax(0, 1fr); }
   .statbar { grid-row: 1; }
-  .viewport, #small-sticks { grid-row: 2; grid-column: 1; }
-  #small-sticks { align-self: end; padding-bottom: 9px; z-index: 1; }
+  .viewport { grid-row: 2; }
   .actionbar { grid-row: 3; }
   .training-controls { grid-row: 4; }
 }
 
-@media (any-pointer: coarse) and (min-width: 691px) and (min-height: 551px) {
-  .cockpit:has(#small-sticks:not([hidden])) .viewport { height: clamp(280px, calc(100svh - 355px), 710px); }
-}
 @media (orientation: landscape) and (min-width: 680px) and (max-height: 550px) {
   .topbar { flex-wrap: nowrap; gap: 7px; padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
   .modes { order: 0; width: auto; gap: 4px; }
@@ -204,15 +155,6 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
   .actionbar button { min-height: 36px; }
 }
 
-#stage { touch-action: none; }
-.float-stick {
-  --stick-size: 96px;
-  position: absolute;
-  z-index: 2;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  border-color: var(--accent);
-}
 .viewport { overflow: hidden; }
 .lensbar, .role-chip, .telemetry, .toast { z-index: 3; }
 .role-chip, .telemetry, .toast { pointer-events: none; }
@@ -245,8 +187,4 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 #rules-feedback[data-correct=false] { color: #ffc7a9; }
 #rules-feedback:empty { display: none; }
 
-.touch-hint { align-self: center; margin: 0 6px; color: var(--muted); font-size: .77rem; text-align: center; }
 .shared-hud small { flex-basis: 100%; color: var(--muted); }
-@media (orientation: landscape) and (max-height: 550px) {
-  .touch-hint { display: none; }
-}

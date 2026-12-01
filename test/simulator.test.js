@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Scene, Vector3 } from 'three';
 import { arenaDimensions, createArena } from '../src/models.js';
-import { chasePose } from '../src/sim/view.js';
-import { controlDefaults, goalAt, radius, STEP } from '../src/sim/config.js';
+import { chasePose, homeGoalPose } from '../src/sim/view.js';
+import { controlDefaults, goalAt, radius, STEP, takeoffArea } from '../src/sim/config.js';
 import { collideGoal, droneAt, neutral, point } from '../src/sim/flight.js';
 import { doAction, gameCreate, tickGame } from '../src/sim/game.js';
 import { evaluateTraining, levels, newTraining } from '../src/sim/training.js';
@@ -130,6 +130,11 @@ test('3v3 and 5v5 produce unique positions and one Striker per team', () => {
     const game = gameCreate({ mode: 'lan', size });
     assert.equal(game.drones.length, size * 2);
     assert.equal(new Set(game.drones.map(drone => [drone.p.x, drone.p.z].join(','))).size, size * 2);
+    for (const drone of game.drones) {
+      const inset = game.field.length / 2 - Math.abs(drone.p.x);
+      assert.ok(inset >= radius && inset + radius <= takeoffArea.depth + .02);
+      assert.ok(Math.abs(drone.p.z) + radius < takeoffArea.span / 2);
+    }
     for (const team of [0, 1]) assert.equal(game.drones.filter(drone => drone.team === team && drone.role === 'striker').length, 1);
   }
 });
@@ -278,6 +283,21 @@ test('turf and crossing pitch lines have separate visible surfaces', () => {
   assert.ok(height('End line') - height('Turf strip') > .002);
   assert.ok(height('Touch line') - height('End line') > .001);
   assert.ok(height('Centre circle') - height('Halfway line') > .001);
+  const lines = arena.getObjectByName('Court and markings').children.filter(mesh => mesh.name === 'Takeoff line');
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].position.x, -lines[1].position.x);
+  for (const line of lines) assert.equal(line.geometry.parameters.depth, takeoffArea.span);
+  assert.ok(height('Takeoff line') > height('Touch line'));
+});
+
+test('home goal camera looks toward midfield from the selected baseline', () => {
+  const red = homeGoalPose(arenaDimensions, 0);
+  const blue = homeGoalPose(arenaDimensions, 1);
+  assert.ok(red.eye.x < -arenaDimensions.length / 2);
+  assert.equal(blue.eye.x, -red.eye.x);
+  assert.equal(red.eye.z, 0);
+  assert.deepEqual(red.target, blue.target);
+  assert.deepEqual(homeGoalPose(arenaDimensions), red);
 });
 
 test('a solo defender is controllable and keeps the role when the next set starts', () => {

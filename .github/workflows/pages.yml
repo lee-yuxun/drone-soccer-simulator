@@ -25,6 +25,14 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Test multiplayer rooms
+        run: |
+          SIM_ALLOWED_ORIGINS=https://lee-yuxun.github.io node scripts/server.mjs &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 10 --retry-connrefused http://127.0.0.1:8766/healthz
+          SIM_WS_ORIGIN=https://lee-yuxun.github.io npm run test:lan
+      - run: npm run build
       - run: npm run build:pages
       - uses: actions/upload-pages-artifact@v3
         with:

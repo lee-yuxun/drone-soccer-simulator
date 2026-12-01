@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws';
 const clients = [];
 const connectUrl = process.argv[2] ?? process.env.SIM_WS_URL ?? 'ws://127.0.0.1:8766/room';
+const origin = process.env.SIM_WS_ORIGIN;
+const soakSeconds = Number(process.env.SIM_SOAK_SECONDS ?? 0);
 async function connect() {
-  const socket = new WebSocket(connectUrl);
+  const socket = new WebSocket(connectUrl, { origin });
   const messages = [];
   const client = {socket, messages, send: packet => socket.send(JSON.stringify(packet)),
     wait: async (type, predicate = () => true) => {
@@ -20,13 +22,15 @@ async function connect() {
     messages.push(JSON.parse(wire.toString()));
     if (messages.length > 240) messages.shift();
   });
+  socket.on('error', () => {});
   clients.push(client);
   await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
   return client;
 }
 async function match(size) {
+  const competitive = size === 3;
   const host = await connect();
-  host.send({type:'create',size});
+  host.send({type:'create',size,competitive});
   const room = await host.wait('joined');
   const players = [host, ...await Promise.all(Array.from({length:size*2-1}, connect))];
   const spectator = await connect();
@@ -39,28 +43,46 @@ async function match(size) {
   const roles = size === 3 ? ['striker','support','defender'] : ['striker','left','right','sweeper','defender'];
   host.send({type:'seat',team:0,role:'striker'});
   await host.wait('lobby', data => data.members.some(seat => seat.id===ids[0].id && seat.role==='striker'));
+  if (competitive) {
+    host.send({type:'size',size:5});
+    host.send({type:'start'});
+    assert.match((await host.wait('error')).message,/六名/);
+  }
   players[1].send({type:'seat',team:0,role:'striker'});
   assert.match((await players[1].wait('error')).message,/席位/);
   players.slice(1).forEach((client,index) => client.send({type:'seat',team:Math.floor((index+1)/size),role:roles[(index+1)%size]}));
-  await host.wait('lobby', data => data.members.filter(seat=>seat.role).length===size*2);
+  const seated = await host.wait('lobby', data => data.members.filter(seat=>seat.role).length===size*2);
+  assert.equal(seated.size, size);
+  assert.equal(seated.competitive, competitive);
+  host.send({type:'start'});
+  assert.match((await host.wait('error')).message,/準備/);
   players.forEach(client => client.send({type:'ready'}));
   await host.wait('lobby', data => data.members.filter(seat=>seat.ready).length===size*2);
-  host.send({type:'start',profileId:'course-' + size + 'v' + size});
+  host.send({type:'start',profileId:'course-' + size + 'v' + size,setSeconds:120});
   const active = await host.wait('state', packet=>packet.state.phase==='playing');
   assert.equal(active.state.drones.length,size*2);
   assert.ok(active.state.drones.every(drone=>!drone.ai));
-  host.send({type:'action',action:'arm'});
+  if (competitive) players.forEach(client => client.send({type:'action',action:'arm'}));
+  else host.send({type:'action',action:'arm'});
   for (let i=0;i<21;i++) {
-    host.send({type:'input',input:{throttle:1,yaw:0,pitch:0,roll:0}});
+    for (const client of competitive ? players : [host]) {
+      client.send({type:'input',input:{throttle:1,yaw:0,pitch:0,roll:0}});
+    }
     await new Promise(resolve=>setTimeout(resolve,30));
   }
   await spectator.wait('state', packet=>packet.state.drones.find(drone=>drone.id===room.id).p.y>.65);
-  if (size === 5) {
+  if (competitive) {
+    const synced = await spectator.wait('state', packet => packet.state.drones.every(drone => drone.p.y > .65));
+    const copies = await Promise.all(players.map(client => client.wait('state', packet => packet.state.time === synced.state.time)));
+    for (const copy of copies) assert.deepEqual(copy.state, synced.state);
+    players.slice(1).forEach(client => client.send({type:'action', action:'stop'}));
+  }
+  {
     const clamp = value => Math.min(1, Math.max(-1, value));
     for (let attempt = 0; attempt < 190; attempt++) {
       const {state} = await host.wait('state', data => data.state.phase === 'playing');
       if (state.score[0] === 1) break;
-      if (attempt === 189) throw Error('Authority did not register the client-controlled goal');
+      if (attempt === 189) throw Error(size + 'v' + size + ' did not register the client-controlled goal');
       const drone = state.drones.find(value => value.id === room.id);
       const altitude = Math.abs(drone.p.y - 2) < .022 && Math.abs(drone.v.y) < .15;
       const x = altitude || drone.p.x > .7 ? 2.36 : .65;
@@ -78,17 +100,60 @@ async function match(size) {
     assert.ok(reply.trace.samples.length>0);
     assert.ok(reply.trace.goals[0].highlight.length>0);
   }
-  const left = players.at(-1);
+  const left = competitive ? host : players.at(-1);
+  const observer = competitive ? players[1] : host;
   left.socket.close();
-  const saved = ids.at(-1);
-  await host.wait('lobby', data=>data.members.some(seat=>seat.id===saved.id && !seat.online));
+  const saved = competitive ? ids[0] : ids.at(-1);
+  await observer.wait('lobby', data=>data.members.some(seat=>seat.id===saved.id && !seat.online) &&
+    (!competitive || ids.slice(1).some(player => data.hostId === player.id)));
+  if (competitive) {
+    await observer.wait('state', data=>data.state.drones.some(drone=>drone.id===saved.id && drone.ai));
+    const stale = await connect();
+    stale.send({type:'join',room:room.room,token:'invalid'});
+    assert.match((await stale.wait('error')).message,/重新加入/);
+    stale.socket.close();
+  }
   const restored = await connect();
   restored.send({type:'join',room:room.room,token:saved.token});
   assert.equal((await restored.wait('joined')).id,saved.id);
-  await restored.wait('state', data=>data.state.drones.some(drone=>drone.id===saved.id && !drone.ai));
+  const resumed = await restored.wait('state', data=>data.state.drones.some(drone=>drone.id===saved.id && !drone.ai));
+  if (competitive && soakSeconds > 0) {
+    const activeClients = [restored, ...players.slice(1)];
+    const deadline = Date.now() + soakSeconds * 1000;
+    let lastSeen = resumed.state.time;
+    let samples = 0;
+    while (Date.now() < deadline) {
+      const now = Date.now();
+      for (const client of activeClients) {
+        client.send({type:'input',input:{yaw:0,pitch:0,roll:0,throttle:0}});
+        client.send({type:'ping', now});
+      }
+      const state = (await spectator.wait('state', packet => packet.state.time > lastSeen ||
+        packet.state.phase === 'break' || packet.state.phase === 'finished')).state;
+      assert.ok(state.drones.every(drone => !drone.ai && Object.values(drone.p).every(Number.isFinite)));
+      await Promise.all(activeClients.map(client => client.wait('pong', packet => packet.now === now)));
+      lastSeen = state.time;
+      samples++;
+      await new Promise(resolve => setTimeout(resolve, 550));
+    }
+    console.log('3v3 soak: ' + soakSeconds + ' seconds, 6 players + spectator, ' + samples + ' verified snapshot rounds.');
+  }
   for (const client of [...players,spectator,restored]) client.socket.close();
-  console.log(size+'v'+size+': '+(size*2)+' active clients + spectator, unique seat locks, ready, authoritative takeoff sync, reconnect.' + (size === 5 ? ' Full goal and trajectory passed.' : ''));
+  console.log(size+'v'+size+': '+(size*2)+' active clients + spectator, unique seat locks, ready, authoritative takeoff sync, reconnect, goal and trajectory.');
 }
-try { await match(3); await match(5); } finally {
+try {
+  if (origin) {
+    const rejected = new WebSocket(connectUrl, { origin: 'https://foreign-origin.invalid', handshakeTimeout: 5000 });
+    await new Promise((resolve, reject) => {
+      rejected.once('open', () => { rejected.close(); reject(Error('Unlisted origin was accepted')); });
+      rejected.once('error', error => {
+        if (/403/.test(error.message)) resolve();
+        else reject(error);
+      });
+    });
+  }
+  await match(3);
+  await match(5);
+} finally {
   for (const client of clients) client.socket.close();
 }

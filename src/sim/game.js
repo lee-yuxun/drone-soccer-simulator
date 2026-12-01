@@ -1,4 +1,4 @@
-import { controlDefaults, courseDefaults, field, profiles, radius, rolesFor, secondPilotId, standardGoals, STEP } from './config.js';
+import { controlDefaults, courseDefaults, field, profiles, radius, rolesFor, secondPilotId, standardGoals, STEP, takeoffArea } from './config.js';
 import { autopilot, boundDrone, clamp, collideDrones, collideGoal, distance, droneAt, neutral, point,
   goalCoordinate, stepDrone, turtle } from './flight.js';
 import { evaluateTraining, levels, newTraining, tipDuration } from './training.js';
@@ -62,8 +62,8 @@ function createRoster(game, roster) {
       const player = localRoster.find(seat => seat.team === team && seat.role === role);
       const sign = homeSide(team);
       return droneAt({ id: player?.id ?? 'AI-' + team + '-' + role, team, role, ai: !player,
-        x: (slot === 0 ? 1.32 : 2.72 - .26 * Math.floor((slot - 1) / 2)) * sign,
-        y: radius, z: slot === 0 ? 0 : (slot % 2 ? -.45 : .45) * (slot > 2 ? 2 : 1),
+        x: (game.field.length / 2 - takeoffArea.depth * (slot < 3 ? .79 : .28)) * sign,
+        y: radius, z: slot === 0 ? 0 : (slot % 2 ? -1 : 1) * takeoffArea.span * .30,
         yaw: team ? Math.PI : 0,
       });
     }));

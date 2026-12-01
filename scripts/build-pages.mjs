@@ -26,7 +26,7 @@ for (const [from, to] of runtimeFiles) {
 for (const file of ['index.html', 'models.html']) {
   const source = await readFile(join(root, file), 'utf8');
   const page = source.replaceAll('./node_modules/three/', './vendor/three/')
-    .replace('data-mode-entry="lan"', 'data-mode-entry="lan" hidden');
+    .replace('<body>', '<body data-static-host>');
   await writeFile(join(output, file), page);
 }
 await writeFile(join(output, '.nojekyll'), '');

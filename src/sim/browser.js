@@ -1,6 +1,6 @@
 import { clamp, neutral } from './flight.js';
 import { firstPilotKeys, secondPilotActions, secondPilotKeys } from './config.js';
-import { padValues, startPadCalibration, touchAxis, updatePadCalibration } from './gamepad.js';
+import { padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
 
 export const $ = id => document.getElementById(id);
 export function make(tag, text = '', attrs = {}) {
@@ -47,7 +47,6 @@ export function makeInput(settings, action, save) {
   let shared = false;
   let otherDevice;
   let otherButtons = [];
-  const virtual = neutral();
   const profiles = settings.padProfiles ??= {};
   const legacyMapping = settings.axes.join(',') !== '0,1,2,3' || settings.reverse.some(Boolean) ||
     settings.centers.some(center => center !== 0);
@@ -77,70 +76,9 @@ export function makeInput(settings, action, save) {
     save();
     return true;
   }
-  function bindStick(side) {
-    const fixed = $(side + '-pocket');
-    const floating = $(side + '-float');
-    const stage = $('stage');
-    let pointer;
-    let surface;
-    let origin;
-    const shift = event => {
-      if (event.pointerId !== pointer) return;
-      const { x, y } = touchAxis(side, settings.stickMode);
-      const dx = (event.clientX - origin.x) / origin.travel;
-      const dy = (origin.y - event.clientY) / origin.travel;
-      const radius = Math.max(1, Math.hypot(dx, dy));
-      virtual[x] = dx / radius;
-      virtual[y] = dy / radius;
-      floating.style.setProperty('--stick-x', virtual[x]);
-      floating.style.setProperty('--stick-y', -virtual[y]);
-    };
-    const reset = () => {
-      const released = pointer;
-      pointer = undefined;
-      const { x, y } = touchAxis(side, settings.stickMode);
-      virtual[x] = virtual[y] = 0;
-      fixed.removeAttribute('data-held');
-      floating.hidden = true;
-      if (released != null && surface.hasPointerCapture(released)) surface.releasePointerCapture(released);
-      surface = undefined;
-    };
-    const release = event => { if (event.pointerId === pointer) reset(); };
-    function start(event, isFloating) {
-      if (pointer != null || event.button !== 0 || $('small-sticks').hidden) return;
-      if (isFloating) {
-        if (event.pointerType !== 'touch' || $('camera').value === 'orbit') return;
-        const rect = stage.getBoundingClientRect();
-        const left = event.clientX < rect.left + rect.width / 2;
-        if (left !== (side === 'left')) return;
-        floating.style.left = event.clientX - rect.left + 'px';
-        floating.style.top = event.clientY - rect.top + 'px';
-        origin = { x: event.clientX, y: event.clientY, travel: 46 };
-        floating.hidden = false;
-      } else {
-        const rect = fixed.getBoundingClientRect();
-        origin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, travel: rect.width * .34 };
-      }
-      event.preventDefault();
-      pointer = event.pointerId;
-      surface = event.currentTarget;
-      surface.setPointerCapture(pointer);
-      fixed.setAttribute('data-held', '');
-      shift(event);
-    }
-    for (const [target, floatingInput] of [[fixed, false], [stage, true]]) {
-      target.addEventListener('pointerdown', event => start(event, floatingInput));
-      target.addEventListener('pointermove', shift);
-      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) target.addEventListener(type, release);
-    }
-    return reset;
-  }
-  const resetLeft = bindStick('left');
-  const resetRight = bindStick('right');
-  const clearVirtual = () => { resetLeft(); resetRight(); Object.assign(virtual, neutral()); };
   const shortcuts = { Space: 'arm', KeyT: 'turtle', KeyZ: 'reset', Escape: 'pause', KeyC: 'camera', KeyX: 'stop' };
   const formFocused = event => /INPUT|SELECT|TEXTAREA/.test(event.target.tagName) || event.target.isContentEditable;
-  const clear = () => { held.clear(); clearVirtual(); };
+  const clear = () => held.clear();
   window.addEventListener('blur', clear);
   document.addEventListener('visibilitychange', clear);
   document.addEventListener('keyup', event => held.delete(event.code));
@@ -237,7 +175,7 @@ export function makeInput(settings, action, save) {
     if (blocked) return neutral();
     const keys = keyboard();
     const physical = padValues(activeProfile(), currentPad?.axes ?? []);
-    return Object.fromEntries(Object.keys(keys).map(axis => [axis, keys[axis] || virtual[axis] || physical[axis]]));
+    return Object.fromEntries(Object.keys(keys).map(axis => [axis, keys[axis] || physical[axis]]));
   }
   function secondaryInput(blocked) {
     if (!shared) return neutral();
@@ -258,7 +196,7 @@ export function makeInput(settings, action, save) {
     return Object.fromEntries(Object.keys(keyValues).map(axis => [axis, keyValues[axis] || pad[axis]]));
   }
   return {
-    poll, clear, clearVirtual, secondaryInput,
+    poll, clear, secondaryInput,
     shared(value) { shared = value; otherDevice = undefined; otherButtons = []; clear(); },
     get pad() { return currentPad; },
     get padError() { return padError; },

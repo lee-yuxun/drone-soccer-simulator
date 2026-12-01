@@ -8,6 +8,7 @@ export const rolesFor = size => size === 5 ?
   ['striker', 'left', 'right', 'sweeper', 'defender'] : ['striker', 'support', 'defender'];
 
 export const field = Object.freeze({ length: 6, width: 3, height: 3 });
+export const takeoffArea = Object.freeze({ depth: .45, span: 1 });
 export const goalSize = Object.freeze({ inner: .2, outer: .35, halfDepth: .05 });
 export const radius = .10;
 
