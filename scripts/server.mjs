@@ -399,31 +399,30 @@ function settleTournament(room, now) {
 
 let previous = performance.now();
 let accumulator = 0;
-let broadcast = 0;
+const snapshotInterval = 50;
+let lastBroadcast = previous;
 setInterval(() => {
   const now = performance.now();
   accumulator += Math.min(.1, (now - previous) / 1000);
   previous = now;
   const wallTime = Date.now();
-  while (accumulator >= STEP) {
-    for (const room of rooms.values()) {
-      if (room.game) {
-        const inputs = {};
-        for (const drone of room.game.drones) {
-          const member = room.members.get(drone.id);
-          drone.ai = !member || (!member.socket && wallTime - member.away > 750);
-          if (!member) continue;
-          if (member.settings) room.game.seatSettings[member.id] = member.settings;
-          if (member.lastInput && wallTime - member.lastInput < 350) inputs[member.id] = member.input;
-        }
-        tickGame(room.game, inputs);
-      }
+  const steps = Math.floor(accumulator / STEP);
+  accumulator -= steps * STEP;
+  if (steps) for (const { game, members } of rooms.values()) {
+    if (!game || game.phase === 'finished') continue;
+    const inputs = {};
+    for (const drone of game.drones) {
+      const member = members.get(drone.id);
+      drone.ai = !member || (!member.socket && wallTime - member.away > 750);
+      if (!member) continue;
+      if (member.settings) game.seatSettings[member.id] = member.settings;
+      if (member.lastInput && wallTime - member.lastInput < 350) inputs[member.id] = member.input;
     }
-    accumulator -= STEP;
-    broadcast += STEP;
+    for (let step = 0; step < steps; step++) tickGame(game, inputs);
   }
-  if (broadcast < .05) return;
-  broadcast = 0;
+  const elapsed = now - lastBroadcast;
+  if (elapsed < snapshotInterval) return;
+  lastBroadcast = now - elapsed % snapshotInterval;
   for (const [id, room] of rooms) {
     let changed = settleTournament(room, wallTime);
     const awaitingSave = room.currentFixture && room.game?.phase === 'finished';
@@ -443,8 +442,20 @@ setInterval(() => {
     }
     if (changed) lobby(room);
     if (!room.game) continue;
-    const packet = { type: 'state', state: snapshot(room.game) };
-    for (const member of room.members.values()) send(member.socket, packet);
+    const finished = room.game.phase === 'finished';
+    let wire;
+    let backlogLimit;
+    for (const { socket } of room.members.values()) {
+      if (socket?.readyState !== WebSocket.OPEN || finished && socket.finishedState === room.game.id) continue;
+      if (!wire) {
+        wire = JSON.stringify({ type: 'state', state: snapshot(room.game) });
+        backlogLimit = Math.max(8192, Buffer.byteLength(wire) * 2);
+      }
+      // A newer state replaces skipped updates for a slow client.
+      if (socket.bufferedAmount >= backlogLimit) continue;
+      socket.send(wire);
+      if (finished) socket.finishedState = room.game.id;
+    }
   }
 }, 8);
 

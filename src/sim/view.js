@@ -2,6 +2,7 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { arenaDimensions, createArena, createDrone } from '../models.js';
+import { angleDelta } from './flight.js';
 
 const vector = (x, y, z) => new T.Vector3(x, y, z);
 const teamColors = [0xff4e59, 0x3d91ff];
@@ -244,7 +245,7 @@ export function createView(container) {
     return model;
   }
 
-  function updateDrones(drones, time, dt) {
+  function updateDrones(drones, time, dt, online, own) {
     const ids = new Set(drones.map(drone => drone.id));
     for (const [id, entry] of droneMeshes) {
       if (ids.has(id)) continue;
@@ -259,12 +260,20 @@ export function createView(container) {
       const existing = droneMeshes.get(drone.id);
       const model = existing ?? addDrone(drone);
       const target = toVec(drone.p);
-      if (!existing || replay || model.wrapper.position.distanceTo(target) > 1.45) model.wrapper.position.copy(target);
+      const snap = !existing || replay || model.wrapper.position.distanceToSquared(target) > 1.45 ** 2;
+      if (snap || online && drone.id !== own) model.wrapper.position.copy(target);
       else model.wrapper.position.lerp(target, Math.min(1, dt * 23));
       model.marker.position.set(model.wrapper.position.x, .006, model.wrapper.position.z);
-      model.wrapper.rotation.y = -drone.yaw;
-      model.body.rotation.z = -drone.pitch;
-      model.body.rotation.x = drone.roll;
+      if (online && drone.id === own && !snap) {
+        const turn = 1 - Math.exp(-dt * 28);
+        model.wrapper.rotation.y += turn * angleDelta(model.wrapper.rotation.y, -drone.yaw);
+        model.body.rotation.z += turn * angleDelta(model.body.rotation.z, -drone.pitch);
+        model.body.rotation.x += turn * angleDelta(model.body.rotation.x, drone.roll);
+      } else {
+        model.wrapper.rotation.y = -drone.yaw;
+        model.body.rotation.z = -drone.pitch;
+        model.body.rotation.x = drone.roll;
+      }
       model.rotors.forEach((rotor, index) => {
         if (drone.armed) rotor.rotation.y = (index % 2 ? -1 : 1) * 45 * time + index * Math.PI / 4;
       });
@@ -327,13 +336,16 @@ export function createView(container) {
       position = pose.eye;
       look.copy(pose.target);
     } else if (player && ['follow', 'fpv'].includes(lens)) {
-      const c = Math.cos(player.yaw), s = Math.sin(player.yaw);
-      const point = droneMeshes.get(player.id)?.wrapper.position ?? toVec(player.p);
+      const model = droneMeshes.get(player.id);
+      const yaw = model ? -model.wrapper.rotation.y : player.yaw;
+      const pitch = model ? -model.body.rotation.z : player.pitch;
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const point = model?.wrapper.position ?? toVec(player.p);
       if (lens === 'fpv') {
         position = point.clone().add(vector(c * .10, .055, s * .10));
-        look.copy(point).add(vector(c * 2, -player.pitch * .7, s * 2));
+        look.copy(point).add(vector(c * 2, -pitch * .7, s * 2));
       } else {
-        const pose = chasePose(point, player.yaw, state.field);
+        const pose = chasePose(point, yaw, state.field);
         position = pose.eye;
         look.copy(pose.target);
       }
@@ -372,12 +384,12 @@ export function createView(container) {
     },
     shake(value) { shakeEnabled = value; },
     bump() { collisionShift = 1; },
-    draw(state, own, dt, { training, hints = true, playingReplay = false, partner, partnerLens = 'follow' } = {}) {
+    draw(state, own, dt, { training, hints = true, playingReplay = false, partner, partnerLens = 'follow', online = false } = {}) {
       if (!width || !height) return;
       replay = playingReplay;
       changeField(state, training?.level);
       setMarkers(training, hints);
-      updateDrones(state.drones, state.time, dt);
+      updateDrones(state.drones, state.time, dt, online, own);
       const panes = partner ? splitViewports(width, height) : [[0, 0, width, height]];
       const layout = partner ? (panes[1][0] ? 'horizontal' : 'vertical') : '';
       if ((container.dataset.split ?? '') !== layout) {

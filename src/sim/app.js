@@ -8,6 +8,7 @@ import { createView } from './view.js';
 import { makeLan } from './lan.js';
 import { makeReplay, saveTrace, savedTrace } from './replay.js';
 import { mountRulesLesson } from './rules-lesson.js';
+import { createOnlineMotion } from './online-motion.js';
 
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
@@ -62,6 +63,7 @@ let calibrationState;
 let localPausedBeforeReplay = false;
 let timing = {};
 const input = makeInput(controls, action, saveControls);
+const onlineMotion = createOnlineMotion();
 const touchToggle = $('touch-toggle');
 const touchHelp = $('touch-help');
 const touchDevice = matchMedia('(any-pointer: coarse)');
@@ -106,12 +108,14 @@ const lan = makeLan(state => {
   if (!state) {
     remote = undefined;
     remoteId = undefined;
+    onlineMotion.reset();
     openMode('free');
     return;
   }
   const first = remoteId !== state.id;
   remote = state;
   remoteId = state.id;
+  onlineMotion.receive(state, performance.now());
   if (first && state.phase !== 'finished') {
     input.shared(false);
     if (replay.active) replay.stop();
@@ -254,11 +258,7 @@ function events(state, own, now) {
         audio.sound('goal', event.id);
         showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '進球！' +
           (event.score && mode !== 'training' ? '　' + event.score.join(' : ') : ''), now);
-        if (mode === 'lan') {
-          lan.requestTrace(event.id);
-          const matchId = state.id;
-          setTimeout(() => { if (remote?.id === matchId) lan.requestTrace(event.id); }, 2300);
-        }
+        if (mode === 'lan' && $('replay-dialog').open) renderGoals();
         break;
       }
       case 'foul': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '｜' + event.reason, now, 3500); break;
@@ -977,8 +977,10 @@ function frame(now) {
   else if (view && now - lastDraw >= (controls.quality === 'low' ? 28 : 14)) {
     const sinceDraw = Math.min(.1, (now - lastDraw) / 1000);
     lastDraw = now;
-    view.draw(state, own, sinceDraw, { training: mode === 'training' ? local.training : null, hints: course.hints,
-      partner: isShared() ? secondPilotId : undefined, partnerLens: partnerCamera });
+    const online = mode === 'lan';
+    view.draw(online ? onlineMotion.sample(state, own, now) : state, own, sinceDraw, {
+      training: mode === 'training' ? local.training : null, hints: course.hints,
+      partner: isShared() ? secondPilotId : undefined, partnerLens: partnerCamera, online });
   }
 }
 requestAnimationFrame(frame);

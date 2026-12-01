@@ -47,6 +47,7 @@ export function makeLan(onState, onMessage, options, controls) {
   let lastPong = 0;
   let lastPing = 0;
   let lastInput = 0;
+  let lastControls;
   let shareAddresses = [];
   let shareRoom;
   let organizer = false;
@@ -255,6 +256,8 @@ export function makeLan(onState, onMessage, options, controls) {
     endpoint = target;
     const socket = new WebSocket(target);
     client = socket;
+    lastInput = 0;
+    lastControls = undefined;
     render();
     let joining = true;
     const timeout = setTimeout(() => socket.close(), 8000);
@@ -518,8 +521,12 @@ export function makeLan(onState, onMessage, options, controls) {
       if (!member || client?.readyState !== WebSocket.OPEN) return;
       if (now - lastPong > 12000) { client.close(); return; }
       if (now - lastPing > 1300) { lastPing = now; send({ type: 'ping', now }); }
-      if (input && now - lastInput > 32) {
+      if (input && lobby?.running && now - lastInput >= 24 && client.bufferedAmount < 2048 &&
+          lobby.members.some(seat => seat.id === member && seat.team !== null) &&
+          (!lastControls || now - lastInput >= 110 ||
+            Object.keys(input).some(axis => Math.abs(input[axis] - lastControls[axis]) >= .008))) {
         lastInput = now;
+        lastControls = input;
         send({ type: 'input', input });
       }
     },
