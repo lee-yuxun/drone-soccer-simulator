@@ -29,9 +29,9 @@
 <main class="shell">
   <section class="cockpit" aria-label="模擬器">
     <header class="statbar">
-      <div class="team red"><span class="team-symbol" aria-hidden="true">▲</span><span>紅隊</span><strong id="red-score">00</strong></div>
+      <div class="team red"><span class="team-symbol" aria-hidden="true">▲</span><span id="red-team">紅隊</span><strong id="red-score">00</strong></div>
       <div class="timebox"><small id="time-label">飛行時間</small><strong id="clock">00:00</strong></div>
-      <div class="team blue"><strong id="blue-score">00</strong><span>藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
+      <div class="team blue"><strong id="blue-score">00</strong><span id="blue-team">藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
     </header>
     <div class="viewport">
       <div id="stage"></div>
@@ -243,7 +243,25 @@
     <div id="lan-room-controls">
       <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
       <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
+      <details id="lan-tournament-create">
+        <summary>舉辦月賽、季賽或年賽</summary>
+        <form id="lan-tournament-form" class="room-form">
+          <label>賽事名稱 <input name="title" type="text" maxlength="36" required></label>
+          <fieldset class="tournament-period">
+            <legend>賽期</legend>
+            <label>賽事類型 <select name="kind"><option value="month">月賽</option><option value="quarter">季賽</option><option value="year">年賽</option></select></label>
+            <label>年度 <input name="year" type="number" min="2000" max="9999" required></label>
+            <label id="lan-edition-label"><span>月份</span><select name="edition" aria-label="期別"></select></label>
+          </fieldset>
+          <label>隊伍（2–12 隊，每行一個隊名） <textarea name="teams" rows="4" maxlength="300" required></textarea></label>
+          <button type="submit" class="primary">建立賽事</button>
+        </form>
+      </details>
     </div>
+    <details id="lan-saved-tournaments" hidden>
+      <summary>繼續我的賽事</summary>
+      <div class="button-row"><label>已舉辦的賽事 <select id="lan-tournament-saved"></select></label><button type="button" id="lan-tournament-resume">回到賽事</button></div>
+    </details>
     <details id="lan-advanced">
       <summary>進階連線與練習房</summary>
       <label class="room-endpoint">外部 WSS 伺服器 <input id="lan-server" type="url" maxlength="256" placeholder="wss://伺服器網址/room" spellcheck="false"></label>
@@ -252,6 +270,16 @@
   </section>
   <section id="lan-lobby" hidden>
     <p id="lan-room"></p>
+    <section id="lan-event" aria-labelledby="lan-event-title" hidden>
+      <h3 id="lan-event-title"></h3>
+      <p id="lan-event-progress" role="status"></p>
+      <label id="lan-fixture-label" hidden>切換未完成對戰 <select id="lan-fixture"></select></label>
+      <details><summary>賽程與比分</summary><ol id="lan-fixtures"></ol></details>
+      <details><summary>排行榜</summary><div class="tournament-table"><table>
+        <thead><tr><th scope="col">名次</th><th scope="col">隊伍</th><th scope="col">場次</th><th scope="col">勝</th><th scope="col">敗</th><th scope="col">局差</th><th scope="col">球差</th></tr></thead>
+        <tbody id="lan-standings"></tbody>
+      </table></div></details>
+    </section>
     <details id="lan-share">
       <summary>邀請玩家</summary>
       <div class="room-invite">
@@ -265,7 +293,7 @@
       </div>
     </details>
     <div id="seats" class="seats"></div>
-    <div id="room-options" class="form-grid"></div>
+    <details id="lan-match-settings" hidden><summary>比賽設定</summary><div id="room-options" class="form-grid"></div></details>
     <div class="button-row"><button type="button" id="lan-watch">觀戰席</button><button type="button" id="lan-ready">準備</button><button type="button" id="lan-start" class="primary">開始比賽</button><button type="button" id="lan-return" hidden>返回比賽</button><button type="button" id="lan-leave">離開房間</button></div>
   </section>
 </dialog>

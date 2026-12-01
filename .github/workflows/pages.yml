@@ -32,6 +32,7 @@ jobs:
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl --fail --silent --retry 10 --retry-connrefused http://127.0.0.1:8766/healthz
           SIM_WS_ORIGIN=https://lee-yuxun.github.io SIM_TEST_LAN_INVITE=1 npm run test:lan
+          npm run test:tournament
       - run: npm run build
       - run: npm run build:pages
       - uses: actions/upload-pages-artifact@v3

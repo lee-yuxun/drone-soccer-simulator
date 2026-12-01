@@ -11,7 +11,8 @@
     "lan": "node scripts/server.mjs --lan --open",
     "test": "node --test",
     "test:browser": "node scripts/check-browser.mjs",
-    "test:lan": "node scripts/check-lan.mjs"
+    "test:lan": "node scripts/check-lan.mjs",
+    "test:tournament": "node scripts/check-tournament.mjs"
   },
   "dependencies": {
     "qrcode-generator": "2.0.4",

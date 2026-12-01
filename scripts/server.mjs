@@ -11,12 +11,15 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { doAction, gameCreate, snapshot, tickGame } from '../src/sim/game.js';
 import { clamp, neutral } from '../src/sim/flight.js';
 import { profiles, rolesFor, STEP } from '../src/sim/config.js';
+import { createTournament, recordTournamentResult } from '../src/sim/tournament.js';
+import { loadTournaments, organizerKey } from './tournament-store.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const port = Number(process.env.SIM_PORT ?? process.env.PORT ?? 8766);
 const lan = process.argv.includes('--lan');
 const host = process.env.SIM_HOST ?? (lan ? '0.0.0.0' : '127.0.0.1');
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
+const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
 const files = /.(?:html|js|css|glb)$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
@@ -41,7 +44,7 @@ const server = createServer(async (req, res) => {
     if (lan && req.method === 'GET' && path === '/lan-invite.svg') {
       const address = url.searchParams.get('address');
       const room = url.searchParams.get('room');
-      if (!lanUrls().includes(address) || !rooms.has(room)) {
+      if (!lanUrls().includes(address) || !(rooms.has(room) || tournaments.get(room))) {
         res.writeHead(404).end();
         return;
       }
@@ -94,9 +97,15 @@ const send = (socket, value) => {
 };
 const error = (socket, message) => send(socket, { type: 'error', message });
 const publicSeat = ({ id, team, role, ready, socket }) => ({ id, team, role, ready, online: Boolean(socket) });
+const firstPending = event => event.fixtures.find(fixture => !fixture.result)?.id ?? null;
+const makeTournamentRoom = record => ({
+  code: record.code, size: 3, competitive: true, members: new Map(), created: Date.now(),
+  hostId: record.organizer.id, record, nextFixture: firstPending(record.event), currentFixture: null,
+});
 const lobby = room => {
   const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
+    tournament: room.record?.event ?? null, nextFixture: room.nextFixture, currentFixture: room.currentFixture,
     members: [...room.members.values()].map(publicSeat) };
   for (const member of room.members.values()) send(member.socket, packet);
 };
@@ -116,7 +125,11 @@ server.on('upgrade', (req, socket, head) => {
 });
 
 function addPlayer(socket, room, token) {
-  const restored = token && [...room.members.values()].find(member => member.token === token);
+  let restored = token && [...room.members.values()].find(member => member.token === token);
+  const organizer = room.record?.organizer;
+  if (!restored && organizer && typeof token === 'string' && organizerKey(token) === organizer.key) {
+    restored = { id: organizer.id, token, team: null, role: null, ready: false };
+  }
   if (token && !restored) return error(socket, '席位保留時間已過，請重新加入。');
   if (!restored && room.members.size >= 20) return error(socket, '房間已滿。');
   const id = restored?.id ?? 'P-' + code(3);
@@ -130,7 +143,7 @@ function addPlayer(socket, room, token) {
   socket.player = member;
   if (!room.hostId) room.hostId = id;
   send(socket, { type: 'joined', id, room: room.code, token: member.token,
-    lanUrls: lan ? lanUrls(socket.localAddress) : [] });
+    lanUrls: lan ? lanUrls(socket.localAddress) : [], organizer: organizer?.id === id });
   lobby(room);
 }
 
@@ -148,7 +161,7 @@ function leave(socket, deliberate) {
     const drone = room.game?.drones.find(drone => drone.id === player.id);
     if (drone) { drone.ai = true; drone.active = true; }
   }
-  if (room.hostId === player.id) {
+  if (!room.record && room.hostId === player.id) {
     room.hostId = [...room.members.values()].find(member => member.socket)?.id ?? null;
   }
   lobby(room);
@@ -166,7 +179,19 @@ function handle(socket, msg) {
   if (msg.type === 'create' && !socket.room) {
     if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
     let roomCode;
-    do roomCode = code(2); while (rooms.has(roomCode));
+    do roomCode = code(2); while (rooms.has(roomCode) || tournaments.get(roomCode));
+    if (msg.tournament) {
+      let event;
+      try { event = createTournament(msg.tournament); } catch (problem) { return error(socket, problem.message); }
+      const token = code(16);
+      const record = { code: roomCode, event, organizer: { id: 'P-' + code(3), key: organizerKey(token) } };
+      try { tournaments.save(record); } catch {
+        return error(socket, '無法儲存賽事，請房主檢查伺服器的資料目錄。');
+      }
+      const room = makeTournamentRoom(record);
+      rooms.set(room.code, room);
+      return addPlayer(socket, room, token);
+    }
     const competitive = msg.competitive === true;
     const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive,
       members: new Map(), created: Date.now() };
@@ -174,7 +199,14 @@ function handle(socket, msg) {
     return addPlayer(socket, room);
   }
   if (msg.type === 'join' && !socket.room) {
-    const room = rooms.get(String(msg.room).toUpperCase());
+    const roomCode = String(msg.room).toUpperCase();
+    let room = rooms.get(roomCode);
+    const record = tournaments.get(roomCode);
+    if (!room && record) {
+      if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
+      room = makeTournamentRoom(record);
+      rooms.set(room.code, room);
+    }
     if (!room) return error(socket, '找不到房間。請核對房間代碼及開房裝置的網址。');
     return addPlayer(socket, room, msg.token);
   }
@@ -184,7 +216,8 @@ function handle(socket, msg) {
   switch (msg.type) {
     case 'leave': leave(socket, true); break;
     case 'seat': {
-      if (running) return error(socket, '比賽進行中，席位已鎖定。');
+      if (running || room.currentFixture) return error(socket, '比賽或結算進行中，席位已鎖定。');
+      if (room.record && room.nextFixture === null) return error(socket, '這個賽事已完成。');
       if (msg.team === null) {
         player.team = null; player.role = null; player.ready = false; lobby(room); break;
       }
@@ -195,6 +228,19 @@ function handle(socket, msg) {
       lobby(room);
       break;
     }
+    case 'select-fixture':
+      if (!room.record || player.id !== room.hostId || running || room.currentFixture) return;
+      if (!room.record.event.fixtures.some(fixture => fixture.id === msg.id && !fixture.result)) return;
+      if (msg.id !== room.nextFixture) {
+        room.nextFixture = msg.id;
+        for (const member of room.members.values()) {
+          member.team = null;
+          member.role = null;
+          member.ready = false;
+        }
+        lobby(room);
+      }
+      break;
     case 'size':
       if (room.competitive || player.id !== room.hostId || running) return;
       room.size = msg.size === 5 ? 5 : 3;
@@ -205,10 +251,10 @@ function handle(socket, msg) {
       lobby(room);
       break;
     case 'ready':
-      if (!running && player.team != null) { player.ready = !player.ready; lobby(room); }
+      if (!running && !room.currentFixture && player.team != null) { player.ready = !player.ready; lobby(room); }
       break;
     case 'start': {
-      if (player.id !== room.hostId || running) return;
+      if (player.id !== room.hostId || running || room.currentFixture || (room.record && room.nextFixture === null)) return;
       const roster = [...room.members.values()].filter(member => member.socket && member.team != null);
       if (room.competitive && roster.length !== 6) return error(socket, '3 對 3 對戰需六名線上飛手就位。');
       if (!roster.length || roster.some(member => !member.ready)) return error(socket, '至少一名飛手入席，且所有已入席的線上飛手都須準備。');
@@ -216,9 +262,12 @@ function handle(socket, msg) {
         msg.profileId : 'course-' + room.size + 'v' + room.size;
       const setSeconds = [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
       const breakSeconds = [120, 150, 180, 240, 300].includes(msg.breakSeconds) ? msg.breakSeconds : 120;
+      const tournamentFixture = room.record?.event.fixtures.find(fixture => fixture.id === room.nextFixture);
       room.game = gameCreate({ mode: 'lan', size: room.size, profileId,
         settings: { height: msg.height === 4 ? 4 : 3, setSeconds, breakSeconds },
-        roster: roster.map(publicSeat), difficulty: msg.difficulty });
+        roster: roster.map(publicSeat), difficulty: msg.difficulty,
+        teamNames: tournamentFixture?.teams.map(index => room.record.event.teams[index]) });
+      if (room.record) room.currentFixture = room.nextFixture;
       lobby(room);
       break;
     }
@@ -286,6 +335,31 @@ setInterval(() => {
   }
 }, 10000).unref();
 
+function settleTournament(room, now) {
+  if (!room.currentFixture || room.game?.phase !== 'finished' || now < (room.retrySettlement ?? 0)) return false;
+  const record = { ...room.record, event: recordTournamentResult(room.record.event, room.currentFixture, room.game) };
+  try {
+    tournaments.save(record);
+  } catch (problem) {
+    if (!room.retrySettlement) {
+      console.error('Tournament result:', problem.message);
+      for (const member of room.members.values()) error(member.socket, '比分尚未寫入。房主確認賽事資料目錄後，系統會自動重試。');
+    }
+    room.retrySettlement = now + 2000;
+    return false;
+  }
+  room.record = record;
+  room.nextFixture = firstPending(record.event);
+  room.currentFixture = null;
+  room.retrySettlement = null;
+  for (const member of room.members.values()) {
+    member.team = null;
+    member.role = null;
+    member.ready = false;
+  }
+  return true;
+}
+
 let previous = performance.now();
 let accumulator = 0;
 let broadcast = 0;
@@ -314,23 +388,24 @@ setInterval(() => {
   if (broadcast < .05) return;
   broadcast = 0;
   for (const [id, room] of rooms) {
-    if (![...room.members.values()].some(member => member.socket) &&
+    let changed = settleTournament(room, wallTime);
+    const awaitingSave = room.currentFixture && room.game?.phase === 'finished';
+    if (!awaitingSave && ![...room.members.values()].some(member => member.socket) &&
       wallTime - Math.max(room.created, ...[...room.members.values()].map(member => member.away ?? 0)) > 150000) {
       rooms.delete(id);
       continue;
     }
-    let changed = false;
     for (const [id, member] of room.members) {
       if (member.socket || wallTime - member.away < 120000) continue;
       room.members.delete(id);
       changed = true;
     }
+    if (room.game && room.phase !== room.game.phase) {
+      room.phase = room.game.phase;
+      if (room.phase === 'finished') changed = true;
+    }
     if (changed) lobby(room);
     if (!room.game) continue;
-    if (room.phase !== room.game.phase) {
-      room.phase = room.game.phase;
-      if (room.phase === 'finished') lobby(room);
-    }
     const packet = { type: 'state', state: snapshot(room.game) };
     for (const member of room.members.values()) send(member.socket, packet);
   }

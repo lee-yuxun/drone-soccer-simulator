@@ -377,6 +377,7 @@ export function snapshot(game) {
     id: game.id, mode: game.mode, profileId: game.profileId, field: game.field, goals: game.goals,
     phase: game.phase, time: game.time, remaining: game.penalty?.lasts ?? game.remaining,
     setNumber: game.setNumber, score: game.score, blocked: game.blocked, wins: game.wins, sets: game.sets,
+    teamNames: game.options.teamNames,
     penalties: game.penalties, penalty: game.penalty, events: game.events.slice(-20),
     drones: game.drones.map(({ id, team, role, ai, p, v, yaw, pitch, roll, armed, flipped, recovering,
       active, collisions, input }) =>

@@ -1,5 +1,6 @@
 import { $, button, make, read, store } from './browser.js';
 import { ROLE_NAMES, rolesFor, TEAM_NAMES } from './config.js';
+import { tournamentKinds, tournamentStandings } from './tournament.js';
 
 const resumeKey = 'drone-soccer:online-session';
 const roomCode = /^[A-F0-9]{4}$/i;
@@ -48,6 +49,9 @@ export function makeLan(onState, onMessage, options, controls) {
   let lastInput = 0;
   let shareAddresses = [];
   let shareRoom;
+  let organizer = false;
+  let renderedEvent;
+  let bookmarks = read('tournaments', []);
   const endpointInput = $('lan-server');
   const codeInput = $('lan-code');
   const cancelReconnect = $('lan-cancel-reconnect');
@@ -56,6 +60,9 @@ export function makeLan(onState, onMessage, options, controls) {
   const addressChoice = $('lan-address');
   const inviteInput = $('lan-share-url');
   const qrImage = $('lan-qr');
+  const tournamentForm = $('lan-tournament-form');
+  const fixtureChoice = $('lan-fixture');
+  const savedChoice = $('lan-tournament-saved');
   const query = new URL(location.href).searchParams;
   const inviteCode = query.get('room');
   const invitedEndpoint = query.get('server');
@@ -83,6 +90,44 @@ export function makeLan(onState, onMessage, options, controls) {
       status('請貼上房主分享的完整邀請連結或區網網址。');
     }
   };
+  const date = new Date();
+  tournamentForm.elements.year.value = date.getFullYear();
+  function updateEdition() {
+    const kind = tournamentForm.elements.kind.value;
+    const month = kind === 'month';
+    const label = $('lan-edition-label');
+    label.hidden = kind === 'year';
+    label.querySelector('span').textContent = month ? '月份' : '季度';
+    tournamentForm.elements.edition.replaceChildren(...Array.from({ length: month ? 12 : 4 }, (_, index) =>
+      make('option', (index + 1) + (month ? ' 月' : ' 季'), { value: index + 1 })));
+    tournamentForm.elements.edition.value = month ? date.getMonth() + 1 : Math.floor(date.getMonth() / 3) + 1;
+  }
+  tournamentForm.elements.kind.onchange = updateEdition;
+  updateEdition();
+  function renderBookmarks() {
+    $('lan-saved-tournaments').hidden = !bookmarks.length;
+    savedChoice.replaceChildren(...bookmarks.map((entry, index) =>
+      make('option', entry.title + ' · ' + entry.period + ' · ' + entry.room, { value: index })));
+  }
+  renderBookmarks();
+  tournamentForm.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(tournamentForm);
+    enter({ type: 'create', tournament: {
+      title: data.get('title'), kind: data.get('kind'), year: Number(data.get('year')), edition: Number(data.get('edition')),
+      teams: data.get('teams').split(/\r?\n/).map(name => name.trim()).filter(Boolean),
+    } });
+  };
+  $('lan-tournament-resume').onclick = () => {
+    const entry = bookmarks[Number(savedChoice.value)];
+    if (!entry || client || session) return;
+    try {
+      const target = roomEndpoint(entry.endpoint);
+      connect(target, { type: 'join', room: entry.room, token: entry.token });
+    } catch (problem) {
+      status(problem.message);
+    }
+  };
   const settings = () => ({
     sensitivity: controls.sensitivity, tilt: controls.tilt,
     thrust: controls.thrust, damping: controls.damping, stabilize: controls.stabilize,
@@ -97,6 +142,8 @@ export function makeLan(onState, onMessage, options, controls) {
     lobby = null;
     shareAddresses = [];
     shareRoom = undefined;
+    organizer = false;
+    renderedEvent = undefined;
     render();
     onState(null);
   }
@@ -125,6 +172,7 @@ export function makeLan(onState, onMessage, options, controls) {
         clearTimeout(timeout);
         attempts = 0;
         member = message.id;
+        organizer = message.organizer === true;
         shareAddresses = Array.isArray(message.lanUrls) ? message.lanUrls : [];
         session = { endpoint: target, room: message.room, token: message.token };
         saveSession(session);
@@ -132,6 +180,12 @@ export function makeLan(onState, onMessage, options, controls) {
         status('已加入房間。');
       } else if (message.type === 'lobby') {
         lobby = message;
+        if (organizer && lobby.tournament && !bookmarks.some(entry => entry.endpoint === endpoint && entry.room === lobby.room)) {
+          const { title, period } = lobby.tournament;
+          bookmarks = [{ ...session, title, period }, ...bookmarks];
+          store('tournaments', bookmarks);
+          renderBookmarks();
+        }
         render();
       } else if (message.type === 'state') {
         onState(message.state);
@@ -202,6 +256,33 @@ export function makeLan(onState, onMessage, options, controls) {
       '分享連結即可加入。區網 QR Code 可從房主電腦使用 npm run lan 開房取得。';
   }
   addressChoice.onchange = updateInvite;
+  fixtureChoice.onchange = () => send({ type: 'select-fixture', id: Number(fixtureChoice.value) });
+  function renderEvent(event, fixture, host, online, locked) {
+    $('lan-event').hidden = !event;
+    if (!event) return;
+    const key = JSON.stringify([event, fixture?.id, lobby.currentFixture, host, online, locked]);
+    if (renderedEvent === key) return;
+    renderedEvent = key;
+    const label = game => game.teams.map(index => event.teams[index]).join(' 對 ');
+    const unplayed = event.fixtures.filter(game => !game.result);
+    $('lan-event-title').textContent = event.title + ' · ' + tournamentKinds[event.kind] + ' · ' + event.period;
+    $('lan-event-progress').textContent = (event.fixtures.length - unplayed.length) + '/' + event.fixtures.length + ' 場已完成 · ' +
+      (fixture ? (lobby.currentFixture ? '本場 ' : '待開賽 ') + label(fixture) : '賽事已完成');
+    $('lan-fixture-label').hidden = !host || !unplayed.length;
+    fixtureChoice.disabled = !online || locked;
+    fixtureChoice.replaceChildren(...unplayed.map(game => make('option',
+      '第 ' + game.round + ' 輪 · ' + label(game), { value: game.id })));
+    if (fixture) fixtureChoice.value = fixture.id;
+    $('lan-fixtures').replaceChildren(...event.fixtures.map(game => make('li',
+      '第 ' + game.round + ' 輪 · ' + label(game) + ' · ' + (game.result ?
+        game.result.wins.join('－') + ' 局（' + game.result.sets.map(score => score.join('－')).join('、') + '）' :
+        game.id === lobby.currentFixture ? '進行中' : '待賽'))));
+    $('lan-standings').replaceChildren(...tournamentStandings(event).map(row => {
+      const tr = make('tr');
+      tr.append(...[row.rank, row.team, row.played, row.won, row.lost, row.setDiff, row.goalDiff].map(value => make('td', value)));
+      return tr;
+    }));
+  }
   function render() {
     cancelReconnect.hidden = !session || client?.readyState === WebSocket.OPEN && Boolean(member);
     $('lan-entry').hidden = Boolean(lobby);
@@ -210,6 +291,9 @@ export function makeLan(onState, onMessage, options, controls) {
     const host = lobby.hostId === member;
     const own = lobby.members.find(seat => seat.id === member);
     const online = client?.readyState === WebSocket.OPEN;
+    const event = lobby.tournament;
+    const fixture = event?.fixtures.find(game => game.id === (lobby.currentFixture ?? lobby.nextFixture));
+    const locked = lobby.running || Boolean(lobby.currentFixture) || Boolean(event && !fixture);
     const signedIn = lobby.members.filter(seat => seat.online && seat.team !== null);
     const ready = signedIn.filter(seat => seat.ready).length;
     const enoughPlayers = lobby.competitive ? ready === 6 : ready > 0 && ready === signedIn.length;
@@ -218,30 +302,33 @@ export function makeLan(onState, onMessage, options, controls) {
     if (shareRoom !== lobby.room) {
       shareRoom = lobby.room;
       share.open = host;
+      $('lan-match-settings').open = false;
       addressChoice.replaceChildren(...shareAddresses.map(address => make('option', address, { value: address })));
       $('lan-address-label').hidden = shareAddresses.length < 2;
       updateInvite();
     }
     $('lan-ready').textContent = own?.ready ? '取消準備' : '準備';
-    $('lan-ready').disabled = !online || own?.team == null || lobby.running;
-    $('lan-watch').disabled = !online || own?.team == null || lobby.running;
+    renderEvent(event, fixture, host, online, locked);
+    $('lan-ready').disabled = !online || own?.team == null || locked;
+    $('lan-watch').disabled = !online || own?.team == null || locked;
     $('lan-start').hidden = !host;
-    $('lan-start').disabled = !online || lobby.running || !enoughPlayers;
+    $('lan-start').textContent = event ? '開始這場賽事' : '開始比賽';
+    $('lan-start').disabled = !online || locked || !enoughPlayers;
     $('lan-return').hidden = !lobby.hasMatch;
-    $('room-options').hidden = !host;
-    for (const input of $('room-options').querySelectorAll('select')) input.disabled = !online || lobby.running;
+    $('lan-match-settings').hidden = !host;
+    for (const input of $('room-options').querySelectorAll('select')) input.disabled = !online || locked;
     const size = $('room-size');
     size.value = lobby.size;
     size.disabled ||= lobby.competitive;
     $('seats').replaceChildren(...[0, 1].map(team => {
       const group = make('div');
-      group.append(make('h3', TEAM_NAMES[team]));
+      group.append(make('h3', fixture ? TEAM_NAMES[team] + ' · ' + event.teams[fixture.teams[team]] : TEAM_NAMES[team]));
       for (const role of rolesFor(lobby.size)) {
         const seat = lobby.members.find(candidate => candidate.team === team && candidate.role === role);
         const label = ROLE_NAMES[role] + (seat ?
           ' · ' + (seat.id === member ? '你' : seat.id) + (seat.online ? seat.ready ? ' ✓' : '' : ' · 離線') : ' · 空位');
         const choose = button(label, () => send({ type: 'seat', team, role }), { 'aria-pressed': String(seat?.id === member) });
-        choose.disabled = !online || lobby.running || Boolean(seat && seat.id !== member);
+        choose.disabled = !online || locked || Boolean(seat && seat.id !== member);
         group.append(choose);
       }
       return group;
@@ -296,6 +383,7 @@ export function makeLan(onState, onMessage, options, controls) {
           (!invitedEndpoint || invitedEndpoint === old.endpoint)) {
         try {
           session = { ...old, endpoint: roomEndpoint(old.endpoint) };
+          codeInput.value = old.room;
           if (!dialog.open) dialog.showModal();
           rejoin();
         } catch {

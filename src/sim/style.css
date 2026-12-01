@@ -25,6 +25,8 @@ input[type=text],input:not([type]){width:min(100%,10rem);padding:6px 8px;border:
 .cockpit,.card{background:var(--rail);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .statbar{display:grid;grid-template-columns:1fr minmax(120px,1fr) 1fr;min-height:68px;padding:0 14px;align-items:stretch}
 .team,.timebox{display:flex;align-items:center;justify-content:center;gap:12px;font-weight:750}
+.team :is(#red-team,#blue-team){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.team strong,.team-symbol{flex:none}
 .team strong,.timebox strong{font-variant-numeric:tabular-nums;font-size:1.98rem;line-height:1.1;letter-spacing:-.055em}
 .team.red{color:var(--red);background:linear-gradient(90deg,#541f316e,transparent)}
 .team.blue{color:var(--blue);background:linear-gradient(270deg,#163f716e,transparent)}
@@ -38,7 +40,7 @@ input[type=text],input:not([type]){width:min(100%,10rem);padding:6px 8px;border:
 .touch-stick i{position:absolute;top:50%;left:50%;width:32%;aspect-ratio:1;border-radius:50%;background:var(--accent);transform:translate(calc(-50% + var(--stick-x)),calc(-50% + var(--stick-y)))}
 .lensbar{position:absolute;top:14px;left:14px;display:flex;align-items:center;gap:7px;background:#0c1623dd;border:1px solid #34465c;border-radius:7px;padding:5px 6px 5px 10px;font-size:.84rem;color:#dceaf8}
 .lensbar select{padding:4px 8px;font-size:.84rem}
-.role-chip{position:absolute;top:14px;right:14px;margin:0;background:#102032e8;border:1px solid #4b4459;color:#ffd1d8;border-radius:7px;padding:7px 10px;font-size:.85rem;}
+.role-chip{position:absolute;top:14px;right:14px;max-width:calc(100% - 160px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;background:#102032e8;border:1px solid #4b4459;color:#ffd1d8;border-radius:7px;padding:7px 10px;font-size:.85rem;}
 .telemetry{position:absolute;bottom:13px;left:14px;display:flex;padding:7px 3px;background:#0e1928ed;border:1px solid #3a4b60;border-radius:8px}
 .telemetry div{display:grid;min-width:73px;text-align:center;padding:0 9px;border-right:1px solid var(--line)}
 .telemetry div:last-child{border-right:0}
@@ -101,6 +103,17 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 .room-invite-link{flex:1 1 180px;min-width:0}
 .room-invite-link p{margin:0;color:var(--muted);font-size:.88rem}
 .room-invite-link select{width:100%}
+.tournament-period{width:100%;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px}
+.tournament-period input,.tournament-period select,#lan-tournament-form textarea{min-width:0;width:100%;color:var(--text);background:#192638;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+#lan-event{border-top:1px solid var(--line);padding-top:10px}
+#lan-event h3,#lan-event p{margin:0 0 7px;overflow-wrap:anywhere}
+#lan-event-progress{color:var(--accent)}
+#lan-fixture-label{display:grid;gap:4px;font-size:.88rem}
+#lan-fixture,#lan-tournament-saved{max-width:100%}
+#lan-fixtures{max-height:250px;overflow:auto;padding-inline-start:1.5em;font-size:.87rem}
+.tournament-table{overflow-x:auto}
+.tournament-table th,.tournament-table td{min-width:2.5rem;padding:5px 6px}
+.tournament-table td:nth-child(2){min-width:6rem;overflow-wrap:anywhere}
 #goal-list{display:grid;gap:6px;margin-top:10px}
 #goal-list button{text-align:left}
 .replay{margin-top:13px}.replay-row input{flex:1 1 160px}.replay p{color:var(--muted);margin:6px 0;}

@@ -17,7 +17,7 @@ const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單人練習賽', versus: '同機雙人對抗', coop: '同機雙人合作' };
 const ui = {};
-for (const id of ['red-score', 'blue-score', 'time-label', 'clock', 'role-tag', 'banner', 'altitude', 'speed',
+for (const id of ['red-score', 'blue-score', 'red-team', 'blue-team', 'time-label', 'clock', 'role-tag', 'banner', 'altitude', 'speed',
   'collisions', 'event-toast', 'arm', 'reset', 'turtle', 'pause', 'stop', 'mode-title', 'mode-copy', 'flight-status',
   'input-status', 'field-status', 'mode-extra', 'pitch', 'roll', 'heading']) ui[id] = $(id);
 let view;
@@ -237,7 +237,7 @@ function events(state, own, now) {
     switch (event.type) {
       case 'goal': {
         audio.sound('goal', event.id);
-        showToast(TEAM_NAMES[event.team] + '進球！' +
+        showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '進球！' +
           (event.score && mode !== 'training' ? '　' + event.score.join(' : ') : ''), now);
         if (mode === 'lan') {
           lan.requestTrace(event.id);
@@ -246,8 +246,8 @@ function events(state, own, now) {
         }
         break;
       }
-      case 'foul': showToast(TEAM_NAMES[event.team] + '｜' + event.reason, now, 3500); break;
-      case 'return': showToast(TEAM_NAMES[event.team] + '已回半場，可以再次進攻', now); break;
+      case 'foul': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '｜' + event.reason, now, 3500); break;
+      case 'return': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '已回半場，可以再次進攻', now); break;
       case 'collision':
         if (event.player === own) { view?.bump(); showToast('碰撞 · 放慢速度並離開障礙', now, 1400); }
         break;
@@ -255,9 +255,9 @@ function events(state, own, now) {
         if (event.player === own) showToast('已啟動翻正，完成後再解鎖', now);
         break;
       case 'start': audio.sound('start', event.id); showToast('哨音已響，可以起飛', now); break;
-      case 'penalty': audio.sound('penalty', event.id); showToast(TEAM_NAMES[event.team] + '獲得 10 秒罰球', now); break;
-      case 'setEnd': audio.sound('setEnd', event.id); showToast('本局由' + TEAM_NAMES[event.team] + '獲勝', now); break;
-      case 'finished': audio.sound('finished', event.id); showToast(TEAM_NAMES[event.team] + '贏得比賽', now, 8000); if (mode === 'lan') lan.requestTrace(); break;
+      case 'penalty': audio.sound('penalty', event.id); showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '獲得 10 秒罰球', now); break;
+      case 'setEnd': audio.sound('setEnd', event.id); showToast('本局由' + (state.teamNames ?? TEAM_NAMES)[event.team] + '獲勝', now); break;
+      case 'finished': audio.sound('finished', event.id); showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '贏得比賽', now, 8000); if (mode === 'lan') lan.requestTrace(); break;
       default: break;
     }
   }
@@ -270,9 +270,9 @@ function titleForState(state) {
   if (state.phase === 'break') return '局間休息　' + clock(Math.ceil(state.remaining)) + '　' + state.score.join(' : ');
   if (state.phase === 'finished') {
     const winner = state.wins[0] > state.wins[1] ? 0 : 1;
-    return TEAM_NAMES[winner] + '獲勝　' + state.wins.join(' : ');
+    return (state.teamNames ?? TEAM_NAMES)[winner] + '獲勝　' + state.wins.join(' : ');
   }
-  if (state.phase === 'penalty') return TEAM_NAMES[state.penalty.team] + '罰球　' + Math.ceil(state.penalty.lasts);
+  if (state.phase === 'penalty') return (state.teamNames ?? TEAM_NAMES)[state.penalty.team] + '罰球　' + Math.ceil(state.penalty.lasts);
   if (state.phase === 'golden') return '黃金進球';
   return '';
 }
@@ -282,6 +282,9 @@ function updateHud(now) {
   const own = ownNow();
   const player = state.drones.find(drone => drone.id === own);
   const training = mode === 'training' ? local.training : null;
+  const teamNames = state.teamNames ?? TEAM_NAMES;
+  setText(ui['red-team'], teamNames[0]);
+  setText(ui['blue-team'], teamNames[1]);
   setText(ui['red-score'], String(state.score[0]).padStart(2, '0'));
   setText(ui['blue-score'], String(state.score[1]).padStart(2, '0'));
   const competitive = mode === 'match' || mode === 'lan';
@@ -292,7 +295,7 @@ function updateHud(now) {
     training ? Math.ceil(Math.max(0, training.level.limit * training.settings.timeScale - training.elapsed)) : state.time;
   setText(ui['time-label'], timerLabel);
   setText(ui.clock, clock(timerValue));
-  const role = player ? (player.team ? '◆ ' : '▲ ') + TEAM_NAMES[player.team] + ' · ' + ROLE_NAMES[player.role] : '觀戰席';
+  const role = player ? (player.team ? '◆ ' : '▲ ') + teamNames[player.team] + ' · ' + ROLE_NAMES[player.role] : '觀戰席';
   setText(ui['role-tag'], role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
   ui['role-tag'].hidden = Boolean(training);
   ui['role-tag'].style.color = player?.team === 1 ? 'var(--blue)' : '';
