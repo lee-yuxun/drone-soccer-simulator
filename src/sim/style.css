@@ -93,6 +93,15 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 .seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
 .seats div{display:grid;gap:6px}.seats h3{margin:0;font-size:.94rem}.seats button{white-space:normal}
 #lan-status:not(:empty){min-height:25px;color:var(--muted);overflow-wrap:anywhere}
+.lan-directory-head,.lan-room-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.lan-directory-head h3{margin:0}
+#lan-directory-status{font-size:.88rem;color:var(--muted);margin:5px 0}
+.lan-room-list{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:min(38vh,320px);overflow:auto}
+.lan-room-list li{padding:8px;border:1px solid var(--line);border-radius:7px}
+.lan-room-list li small{display:block;color:var(--muted)}
+.lan-room-list li strong{overflow-wrap:anywhere}
+.lan-room-actions{display:flex;flex-wrap:wrap;gap:6px}
+.lan-room-actions button,#lan-refresh{padding:5px 8px;font-size:.82rem}
 .room-endpoint{display:grid;gap:5px;font-size:.88rem}
 #lan-server{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:5px;background:#0d1622;color:var(--text)}
 .room-form,.room-invite-link{display:grid;gap:8px;justify-items:start}

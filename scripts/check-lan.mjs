@@ -33,12 +33,21 @@ async function match(size) {
   const host = await connect();
   host.send({type:'create',size,competitive});
   const room = await host.wait('joined');
+  const readDirectory = async () => {
+    const reply = await fetch(new URL('/lan-rooms', room.lanUrls[0]));
+    assert.equal(reply.status, 200);
+    return (await reply.json()).find(entry => entry.code === room.room);
+  };
   if (competitive && checkInvite) {
     assert.ok(room.lanUrls.length, 'LAN startup should advertise a network address');
     const discovery = await fetch(new URL('/lan-addresses', room.lanUrls[0]));
     const addresses = await discovery.json();
     assert.equal(addresses[0], room.lanUrls[0]);
     assert.deepEqual([...addresses].sort(), [...room.lanUrls].sort());
+    assert.deepEqual(await readDirectory(), {
+      code: room.room, title: '', size, competitive: true, online: 1, openSeats: 6, status: 'waiting',
+      canPlay: true, canWatch: true,
+    });
     const url = new URL('/lan-invite.svg', room.lanUrls[0]);
     url.searchParams.set('address', room.lanUrls[0]);
     assert.match(await (await fetch(url)).text(), /^<svg[\s>]/);
@@ -52,12 +61,12 @@ async function match(size) {
   }
   const players = [host, ...await Promise.all(Array.from({length:size*2-1}, connect))];
   const spectator = await connect();
-  const join = async client => {
-    client.send({type:'join',room:room.room});
+  const join = async (client, intent) => {
+    client.send({type:'join',room:room.room,intent});
     return client.wait('joined');
   };
-  const ids = [room, ...await Promise.all(players.slice(1).map(join))];
-  await join(spectator);
+  const ids = [room, ...await Promise.all(players.slice(1).map(client => join(client, 'play')))];
+  await join(spectator, 'watch');
   const roles = size === 3 ? ['striker','support','defender'] : ['striker','left','right','sweeper','defender'];
   host.send({type:'seat',team:0,role:'striker'});
   await host.wait('lobby', data => data.members.some(seat => seat.id===ids[0].id && seat.role==='striker'));
@@ -72,6 +81,12 @@ async function match(size) {
   const seated = await host.wait('lobby', data => data.members.filter(seat=>seat.role).length===size*2);
   assert.equal(seated.size, size);
   assert.equal(seated.competitive, competitive);
+  if (competitive && checkInvite) {
+    const listing = await readDirectory();
+    assert.equal(listing.openSeats, 0);
+    assert.equal(listing.canPlay, false);
+    assert.equal(listing.canWatch, true);
+  }
   host.send({type:'start'});
   assert.match((await host.wait('error')).message,/準備/);
   players.forEach(client => client.send({type:'ready'}));
@@ -80,6 +95,16 @@ async function match(size) {
   const active = await host.wait('state', packet=>packet.state.phase==='playing');
   assert.equal(active.state.drones.length,size*2);
   assert.ok(active.state.drones.every(drone=>!drone.ai));
+  if (competitive && checkInvite) {
+    assert.equal((await readDirectory()).status, 'playing');
+    const viewer = await connect();
+    viewer.send({type:'join',room:room.room,intent:'play'});
+    assert.equal((await viewer.wait('error')).code, 'seats-unavailable');
+    const watching = await join(viewer, 'watch');
+    const state = await viewer.wait('state', packet => packet.state.phase === 'playing');
+    assert.equal(state.state.drones.some(drone => drone.id === watching.id), false);
+    viewer.socket.close();
+  }
   if (competitive) players.forEach(client => client.send({type:'action',action:'arm'}));
   else host.send({type:'action',action:'arm'});
   for (let i=0;i<21;i++) {

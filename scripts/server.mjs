@@ -27,11 +27,12 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 function lanUrls(preferredAddress) {
   const urls = new Set();
   const localPort = server.address().port;
-  const interfaces = Object.values(networkInterfaces()).flat()
-    .filter(info => info.family === 'IPv4' && !info.internal);
+  const interfaces = Object.entries(networkInterfaces()).flatMap(([name, entries]) => entries
+    .filter(info => info.family === 'IPv4' && !info.internal).map(info => ({ name, address: info.address })));
   const privateAddress = address => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address);
-  const rank = address => address === preferredAddress ? 2 : Number(privateAddress(address));
-  for (const { address } of interfaces.sort((a, b) => rank(b.address) - rank(a.address))) {
+  const rank = ({ name, address }) => address === preferredAddress ? 4 :
+    Number(privateAddress(address)) + (/^(?:en\d|eth|wl)/i.test(name) ? 2 : 0);
+  for (const { address } of interfaces.sort((a, b) => rank(b) - rank(a))) {
     urls.add('http://' + address + ':' + localPort + '/');
   }
   return [...urls];
@@ -44,6 +45,11 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && path === '/lan-addresses') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(lan ? lanUrls(req.socket.localAddress) : []));
+      return;
+    }
+    if (lan && req.method === 'GET' && path === '/lan-rooms') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify([...rooms.values()].map(roomListing).filter(room => room.online > 0)));
       return;
     }
     if (lan && req.method === 'GET' && path === '/lan-invite.svg') {
@@ -101,13 +107,26 @@ const code = length => randomBytes(length).toString('hex').toUpperCase();
 const send = (socket, value) => {
   if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 512_000) socket.send(JSON.stringify(value));
 };
-const error = (socket, message) => send(socket, { type: 'error', message });
+const error = (socket, message, code) => send(socket, { type: 'error', message, code });
 const publicSeat = ({ id, team, role, ready, socket }) => ({ id, team, role, ready, online: Boolean(socket) });
 const firstPending = event => event.fixtures.find(fixture => !fixture.result)?.id ?? null;
 const makeTournamentRoom = record => ({
   code: record.code, size: 3, competitive: true, members: new Map(), created: Date.now(),
   hostId: record.organizer.id, record, nextFixture: firstPending(record.event), currentFixture: null,
 });
+function roomListing(room) {
+  const seats = [...room.members.values()];
+  const online = seats.filter(member => member.socket).length;
+  const running = Boolean(room.game && room.game.phase !== 'finished');
+  const closed = Boolean(room.record && room.nextFixture === null);
+  const openSeats = room.size * 2 - seats.filter(member => member.team !== null).length;
+  const roomAvailable = seats.length < 20;
+  return {
+    code: room.code, title: room.record?.event.title ?? '', size: room.size, competitive: room.competitive,
+    online, openSeats, status: running ? 'playing' : room.currentFixture ? 'settling' : closed ? 'finished' : 'waiting',
+    canPlay: roomAvailable && !running && !room.currentFixture && !closed && openSeats > 0, canWatch: roomAvailable,
+  };
+}
 const lobby = room => {
   const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
@@ -136,7 +155,7 @@ function addPlayer(socket, room, token) {
   if (!restored && organizer && typeof token === 'string' && organizerKey(token) === organizer.key) {
     restored = { id: organizer.id, token, team: null, role: null, ready: false };
   }
-  if (token && !restored) return error(socket, '席位保留時間已過，請重新加入。');
+  if (token && !restored) return error(socket, '席位保留時間已過，請重新加入。', 'seat-expired');
   if (!restored && room.members.size >= 20) return error(socket, '房間已滿。');
   const id = restored?.id ?? 'P-' + code(3);
   const member = restored ?? { id, token: code(16), team: null, role: null, ready: false };
@@ -214,6 +233,9 @@ function handle(socket, msg) {
       rooms.set(room.code, room);
     }
     if (!room) return error(socket, '找不到房間。請核對房間代碼及開房裝置的網址。');
+    if (msg.intent === 'play' && !msg.token && !roomListing(room).canPlay) {
+      return error(socket, '這間房目前沒有可選席位，可選擇觀戰。', 'seats-unavailable');
+    }
     return addPlayer(socket, room, msg.token);
   }
   const { room, player } = socket;

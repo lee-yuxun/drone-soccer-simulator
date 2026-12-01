@@ -51,6 +51,9 @@ export function makeLan(onState, onMessage, options, controls) {
   let shareRoom;
   let organizer = false;
   let renderedEvent;
+  let directoryPending = false;
+  let renderedDirectory;
+  let chooseSeatOnJoin = false;
   let bookmarks = read('tournaments', []);
   const endpointInput = $('lan-server');
   const dialog = $('lan-dialog');
@@ -63,6 +66,8 @@ export function makeLan(onState, onMessage, options, controls) {
   const qrImage = $('lan-qr');
   const hostNetwork = $('lan-host-network');
   const hostLink = $('lan-host-share-url');
+  const directory = $('lan-directory');
+  const directoryStatus = $('lan-directory-status');
   const tournamentForm = $('lan-tournament-form');
   const fixtureChoice = $('lan-fixture');
   const savedChoice = $('lan-tournament-saved');
@@ -92,12 +97,54 @@ export function makeLan(onState, onMessage, options, controls) {
   function updateHostShare() {
     const address = hostNetwork.value;
     $('lan-host-share').hidden = !address;
+    directory.hidden = !address;
     $('lan-host-hint').hidden = Boolean(address);
     $('lan-host-network-label').hidden = hostNetwork.options.length < 2;
     hostLink.value = address ? new URL('?lan=1', address).href : '';
     setInviteQr($('lan-host-qr'), address);
   }
+  async function refreshRooms() {
+    if (directoryPending || directory.hidden || !dialog.open || lobby || document.hidden) return;
+    directoryPending = true;
+    if (!directoryStatus.textContent) directoryStatus.textContent = '正在更新房間列表…';
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const reply = await fetch('/lan-rooms', { signal: controller.signal });
+      if (!reply.ok) throw new Error();
+      const rooms = await reply.json();
+      if (lobby) return;
+      directoryStatus.textContent = rooms.length ? rooms.length + ' 間房可查看' : '目前沒有房間。建立房間後會自動出現在列表。';
+      const key = JSON.stringify(rooms);
+      if (key === renderedDirectory) return;
+      renderedDirectory = key;
+      $('lan-room-list').replaceChildren(...rooms.map(room => {
+        const row = make('li');
+        const info = make('div');
+        const actions = make('div', '', { class: 'lan-room-actions' });
+        const play = button('加入比賽', () => enter({ type: 'join', room: room.code, intent: 'play' }, true), { class: 'primary' });
+        const watch = button('觀戰', () => enter({ type: 'join', room: room.code, intent: 'watch' }, true));
+        play.disabled = !room.canPlay;
+        watch.disabled = !room.canWatch;
+        const stateName = { waiting: '等待開賽', playing: '比賽中', settling: '結算中', finished: '賽事已完成' }[room.status];
+        info.append(make('strong', room.title || '房間 ' + room.code),
+          make('small', room.size + ' 對 ' + room.size + (room.competitive ? '' : ' 練習') + ' · ' +
+            stateName + ' · ' + room.online + ' 人在線' + (room.status === 'waiting' ? ' · ' + room.openSeats + ' 席可選' : '')));
+        actions.append(play, watch);
+        row.append(info, actions);
+        return row;
+      }));
+    } catch {
+      directoryStatus.textContent = '無法更新房間。請確認仍在同一個 Wi‑Fi，並從房主的區網入口重新開啟。';
+      $('lan-room-list').replaceChildren();
+      renderedDirectory = undefined;
+    } finally {
+      clearTimeout(timeout);
+      directoryPending = false;
+    }
+  }
   hostNetwork.onchange = updateHostShare;
+  $('lan-refresh').onclick = refreshRooms;
   if (!staticHost()) {
     new MutationObserver(async () => {
       if (!dialog.open || lobby) return;
@@ -113,7 +160,9 @@ export function makeLan(onState, onMessage, options, controls) {
       hostNetwork.replaceChildren(...addresses.map(address => make('option', address, { value: address })));
       if (addresses.includes(selected)) hostNetwork.value = selected;
       updateHostShare();
+      refreshRooms();
     }).observe(dialog, { attributeFilter: ['open'] });
+    setInterval(refreshRooms, 3000);
   }
   async function copyLink(field) {
     try {
@@ -193,7 +242,10 @@ export function makeLan(onState, onMessage, options, controls) {
     organizer = false;
     renderedEvent = undefined;
     render();
-    if (!staticHost() && hostNetwork.options.length) updateHostShare();
+    if (!staticHost() && hostNetwork.options.length) {
+      updateHostShare();
+      refreshRooms();
+    }
     onState(null);
   }
   function connect(target, packet) {
@@ -223,7 +275,7 @@ export function makeLan(onState, onMessage, options, controls) {
         member = message.id;
         organizer = message.organizer === true;
         shareAddresses = Array.isArray(message.lanUrls) ? message.lanUrls : [];
-        session = { endpoint: target, room: message.room, token: message.token };
+        session = { endpoint: target, room: message.room, token: message.token, organizer };
         saveSession(session);
         send({ type: 'control', settings: settings() });
         status('已加入房間。');
@@ -236,6 +288,10 @@ export function makeLan(onState, onMessage, options, controls) {
           renderBookmarks();
         }
         render();
+        if (chooseSeatOnJoin) {
+          chooseSeatOnJoin = false;
+          $('seats').querySelector('button:not(:disabled)')?.focus();
+        }
       } else if (message.type === 'state') {
         onState(message.state);
       } else if (message.type === 'pong') {
@@ -243,10 +299,18 @@ export function makeLan(onState, onMessage, options, controls) {
         latency = Math.round(lastPong - message.now);
       } else if (message.type === 'error') {
         if (joining) {
+          chooseSeatOnJoin = false;
           clearTimeout(timeout);
           client = null;
           socket.close();
+          const guestRetry = message.code === 'seat-expired' && session && !session.organizer &&
+            !bookmarks.some(entry => entry.endpoint === target && entry.room === packet.room);
           if (session) resetRoom();
+          if (guestRetry) {
+            connect(target, { type: 'join', room: packet.room });
+            return;
+          }
+          if (message.code === 'seats-unavailable') refreshRooms();
         }
         status(message.message);
       } else {
@@ -264,6 +328,7 @@ export function makeLan(onState, onMessage, options, controls) {
       }
       render();
       if (!session) {
+        chooseSeatOnJoin = false;
         status('連線失敗。請確認已連上同一個 Wi‑Fi，並重新開啟房主的邀請連結。');
         return;
       }
@@ -275,12 +340,13 @@ export function makeLan(onState, onMessage, options, controls) {
   function rejoin() {
     if (session) connect(session.endpoint, { type: 'join', room: session.room, token: session.token });
   }
-  function enter(packet) {
+  function enter(packet, fromDirectory = false) {
     if (client || session) return;
     try {
-      const external = advanced.open ? endpointInput.value.trim() : '';
+      const external = !fromDirectory && advanced.open ? endpointInput.value.trim() : '';
       const target = roomEndpoint(external);
       if (staticHost()) store('room-endpoint', external);
+      chooseSeatOnJoin = packet.intent === 'play';
       connect(target, packet);
     } catch (error) {
       status(error.message);

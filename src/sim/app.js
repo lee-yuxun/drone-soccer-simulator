@@ -110,7 +110,7 @@ const lan = makeLan(state => {
   const first = remoteId !== state.id;
   remote = state;
   remoteId = state.id;
-  if (first) {
+  if (first && state.phase !== 'finished') {
     input.shared(false);
     if (replay.active) replay.stop();
     mode = 'lan';

@@ -241,27 +241,39 @@
   <button type="button" id="lan-cancel-reconnect" hidden>取消重連</button>
   <section id="lan-entry">
     <div id="lan-public-help" hidden>
-      <p>房主在電腦執行 <code>npm run lan</code> 並建立房間。其他玩家連上同一個 Wi‑Fi，掃描邀請 QR Code 或開啟房主分享的連結。<a href="https://github.com/lee-yuxun/drone-soccer-simulator#同一區網對戰">房主首次設定</a></p>
+      <p>房主在電腦執行 <code>npm run lan</code>。其他玩家連上同一個 Wi‑Fi，掃描房主頁面的 QR Code 或開啟分享網址，即可查看區網房間。<a href="https://github.com/lee-yuxun/drone-soccer-simulator#同一區網對戰">房主首次設定</a></p>
       <form id="lan-host-form" class="room-form">
         <label>房主分享的網址 <input id="lan-host-url" type="text" inputmode="url" maxlength="256" placeholder="http://192.168.1.10:8766/" spellcheck="false" required></label>
         <button type="submit" class="primary">開啟房主頁面</button>
       </form>
     </div>
     <div id="lan-room-controls">
-      <section id="lan-host-share" aria-label="房主分享網址" hidden>
+      <section id="lan-directory" aria-labelledby="lan-directory-title" hidden>
+        <div class="lan-directory-head">
+          <h3 id="lan-directory-title">區網房間</h3>
+          <button type="button" id="lan-refresh">重新整理</button>
+        </div>
+        <p id="lan-directory-status" role="status"></p>
+        <ul id="lan-room-list" class="lan-room-list"></ul>
+      </section>
+      <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
+      <details id="lan-host-share" open hidden>
+        <summary>分享區網入口</summary>
         <div class="room-invite">
           <img id="lan-host-qr" width="144" height="144" alt="掃描 QR Code 開啟房主頁面">
           <div class="room-invite-link">
             <label id="lan-host-network-label" hidden>房主網路 <select id="lan-host-network"></select></label>
             <label>房主分享網址 <input id="lan-host-share-url" type="text" readonly></label>
             <button type="button" id="lan-copy-host">複製房主網址</button>
-            <p>同一個 Wi‑Fi 的玩家可先掃描進入。開房後可分享直接入房的連結。</p>
+            <p>同一個 Wi‑Fi 的玩家可掃描進入房間列表。</p>
           </div>
         </div>
-      </section>
+      </details>
       <p id="lan-host-hint" hidden>在房主電腦使用 <code>npm run lan</code>，即可產生同一個 Wi‑Fi 可用的分享網址。</p>
-      <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
-      <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
+      <details>
+        <summary>使用房間代碼加入</summary>
+        <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
+      </details>
       <details id="lan-tournament-create">
         <summary>舉辦月賽、季賽或年賽</summary>
         <form id="lan-tournament-form" class="room-form">
