@@ -205,17 +205,41 @@ async function matchWithAI() {
   assert.match((await host.wait('error')).message,/準備/);
   guest.send({type:'ready'});
   await host.wait('lobby', data => data.members.filter(seat=>seat.ready).length===2);
-  host.send({type:'start',lanBrushSeconds:120});
+  host.send({type:'start'});
   const { state } = await guest.wait('state', packet => packet.state.phase==='playing');
-  assert.equal(state.brushSeconds,120);
-  assert.ok(state.remaining > 119 && state.remaining <= 120);
   assert.equal(state.drones.length, 6);
   assert.equal(state.drones.filter(drone=>drone.ai).length, 4);
   assert.ok([room.id, player.id].every(id => state.drones.some(drone=>drone.id===id && !drone.ai)));
   await guest.wait('state', packet => packet.state.drones.some(drone=>drone.ai && drone.p.y > .6));
   host.socket.close();
   guest.socket.close();
-  console.log('3v3 score attack: host-only AI setting, readiness gate, two human pilots, four AI pilots in flight.');
+  console.log('3v3: two human pilots and four AI pilots in flight.');
+}
+async function soloScoreAttack() {
+  const host = await connect();
+  const viewer = await connect();
+  host.send({type:'create',size:3,competitive:true});
+  const room = await host.wait('joined');
+  host.send({type:'brush-format',seconds:120});
+  await host.wait('lobby', data=>data.brushSeconds===120 && data.fillAI===false);
+  viewer.send({type:'join',room:room.room,intent:'play'});
+  assert.equal((await viewer.wait('error')).code,'seats-unavailable');
+  viewer.send({type:'join',room:room.room,intent:'watch'});
+  await viewer.wait('joined');
+  host.send({type:'ready'});
+  await host.wait('lobby', data=>data.members.some(seat=>seat.id===room.id && seat.ready));
+  host.send({type:'start'});
+  const { state } = await viewer.wait('state', packet=>packet.state.phase==='playing');
+  assert.equal(state.brushSeconds,120);
+  assert.ok(state.remaining > 119 && state.remaining <= 120);
+  assert.equal(state.goals.length,1);
+  assert.deepEqual(state.drones.map(drone=>[drone.id,drone.ai]),[[room.id,false]]);
+  host.socket.close();
+  await viewer.wait('state', packet=>packet.state.time > 1);
+  const after = await viewer.wait('state', packet=>packet.state.time > 1.1);
+  assert.equal(after.state.drones[0].ai,false);
+  viewer.socket.close();
+  console.log('Score attack: host flies one drone through one goal, guests watch, and a disconnect never adds AI.');
 }
 try {
   if (origin) {
@@ -231,6 +255,7 @@ try {
   await match(3);
   await match(5);
   await matchWithAI();
+  await soloScoreAttack();
 } finally {
   for (const client of clients) client.socket.close();
 }

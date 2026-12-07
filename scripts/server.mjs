@@ -154,17 +154,20 @@ function roomListing(room) {
   const online = seats.filter(member => member.socket).length;
   const running = Boolean(room.game && room.game.phase !== 'finished');
   const closed = Boolean(room.record && room.nextFixture === null);
-  const openSeats = room.size * 2 - seats.filter(member => member.team !== null).length;
+  const openSeats = room.brushSeconds ? 0 : room.size * 2 - seats.filter(member => member.team !== null).length;
   const roomAvailable = seats.length < 20;
   return {
     code: room.code, title: room.record?.event.title ?? '', size: room.size, competitive: room.competitive,
-    online, openSeats, status: running ? 'playing' : room.currentFixture ? 'settling' : closed ? 'finished' : 'waiting',
+    online, openSeats, ...(room.brushSeconds ? { brushSeconds: room.brushSeconds } : {}),
+    status: running ? 'playing' : room.currentFixture ? 'settling' : closed ? 'finished' : 'waiting',
     canPlay: roomAvailable && !running && !room.currentFixture && !closed && openSeats > 0, canWatch: roomAvailable,
   };
 }
 const lobby = room => {
   const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
-    fillAI: room.fillAI === true,
+    fillAI: room.fillAI === true && !room.brushSeconds,
+    brushSeconds: room.brushSeconds ?? 0,
+    brushPilotId: room.game?.soloBrush ? room.game.pilotId : null,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
     tournament: room.record?.event ?? null, nextFixture: room.nextFixture, currentFixture: room.currentFixture,
     members: [...room.members.values()].map(publicSeat) };
@@ -223,7 +226,8 @@ function leave(socket, deliberate) {
     player.token = null;
     room.members.delete(player.id);
     const drone = room.game?.drones.find(drone => drone.id === player.id);
-    if (drone) { drone.ai = true; drone.active = true; }
+    if (drone && room.game.soloBrush) drone.armed = false;
+    else if (drone) { drone.ai = true; drone.active = true; }
   }
   if (!room.record && room.hostId === player.id) {
     room.hostId = [...room.members.values()].find(member => member.socket)?.id ?? null;
@@ -284,6 +288,7 @@ function handle(socket, msg) {
     case 'leave': leave(socket, true); break;
     case 'seat': {
       if (running || room.currentFixture) return error(socket, '比賽或結算進行中，席位已鎖定。');
+      if (room.brushSeconds) return;
       if (room.record && room.nextFixture === null) return error(socket, '這個賽事已完成。');
       if (msg.team === null) {
         player.team = null; player.role = null; player.ready = false; lobby(room); break;
@@ -318,28 +323,38 @@ function handle(socket, msg) {
       lobby(room);
       break;
     case 'ready':
-      if (!running && !room.currentFixture && player.team != null) { player.ready = !player.ready; lobby(room); }
+      if (!running && !room.currentFixture && (room.brushSeconds ? player.id === room.hostId : player.team != null)) {
+        player.ready = !player.ready;
+        lobby(room);
+      }
+      break;
+    case 'brush-format':
+      if (player.id === room.hostId && !room.record && !running && [0, 60, 120].includes(msg.seconds)) {
+        room.brushSeconds = msg.seconds;
+        for (const member of room.members.values()) member.ready = false;
+        lobby(room);
+      }
       break;
     case 'fill-ai':
-      if (player.id === room.hostId && room.competitive && !room.record && !running && typeof msg.enabled === 'boolean') {
+      if (player.id === room.hostId && room.competitive && !room.record && !running && !room.brushSeconds && typeof msg.enabled === 'boolean') {
         room.fillAI = msg.enabled;
         lobby(room);
       }
       break;
     case 'start': {
       if (player.id !== room.hostId || running || room.currentFixture || (room.record && room.nextFixture === null)) return;
-      const roster = [...room.members.values()].filter(member => member.socket && member.team != null);
-      if (room.competitive && !room.fillAI && roster.length !== room.size * 2) {
+      const brushSeconds = room.brushSeconds ?? 0;
+      const roster = brushSeconds ? [player] : [...room.members.values()].filter(member => member.socket && member.team != null);
+      if (!brushSeconds && room.competitive && !room.fillAI && roster.length !== room.size * 2) {
         return error(socket, '3 對 3 對戰需六名線上飛手就位。');
       }
       if (!roster.length || roster.some(member => !member.ready)) return error(socket, '至少一名飛手入席，且所有已入席的線上飛手都須準備。');
       const profileId = Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;
       const setSeconds = [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
-      const brushSeconds = !room.record && [60, 120].includes(msg.lanBrushSeconds) ? msg.lanBrushSeconds : 0;
       const breakSeconds = [120, 150, 180, 240, 300].includes(msg.breakSeconds) ? msg.breakSeconds : 120;
       const tournamentFixture = room.record?.event.fixtures.find(fixture => fixture.id === room.nextFixture);
-      room.game = gameCreate({ mode: 'lan', size: room.size, profileId,
+      room.game = gameCreate({ mode: 'lan', size: room.size, profileId, pilotId: brushSeconds ? player.id : undefined,
         settings: { height: msg.height === 4 ? 4 : 3, setSeconds, breakSeconds, brushSeconds },
         roster: roster.map(publicSeat), difficulty: msg.difficulty,
         teamNames: tournamentFixture?.teams.map(index => room.record.event.teams[index]) });
@@ -348,7 +363,7 @@ function handle(socket, msg) {
       break;
     }
     case 'input':
-      if (running && player.team != null) {
+      if (running && (room.game.soloBrush ? player.id === room.game.pilotId : player.team != null)) {
         player.input = Object.fromEntries(Object.keys(neutral()).map(axis =>
           [axis, Number.isFinite(msg.input?.[axis]) ? clamp(msg.input[axis], -1, 1) : 0]));
         player.lastInput = Date.now();
@@ -458,7 +473,7 @@ setInterval(() => {
     const inputs = {};
     for (const drone of game.drones) {
       const member = members.get(drone.id);
-      drone.ai = !member || (!member.socket && wallTime - member.away > 750);
+      drone.ai = !game.soloBrush && (!member || (!member.socket && wallTime - member.away > 750));
       if (!member) continue;
       if (member.settings) game.seatSettings[member.id] = member.settings;
       if (member.lastInput && wallTime - member.lastInput < 350) inputs[member.id] = member.input;

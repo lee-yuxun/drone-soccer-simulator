@@ -130,7 +130,8 @@ export function makeLan(onState, onMessage, options, controls) {
         watch.disabled = !room.canWatch;
         const stateName = { waiting: '等待開賽', playing: '比賽中', settling: '結算中', finished: '賽事已完成' }[room.status];
         info.append(make('strong', room.title || '房間 ' + room.code),
-          make('small', room.size + ' 對 ' + room.size + (room.competitive ? '' : ' 練習') + ' · ' +
+          make('small', (room.brushSeconds ? '刷分賽 ' + room.brushSeconds / 60 + ' 分鐘' :
+            room.size + ' 對 ' + room.size + (room.competitive ? '' : ' 練習')) + ' · ' +
             stateName + ' · ' + room.online + ' 人在線' + (room.status === 'waiting' ? ' · ' + room.openSeats + ' 席可選' : '')));
         actions.append(play, watch);
         row.append(info, actions);
@@ -408,14 +409,15 @@ export function makeLan(onState, onMessage, options, controls) {
     const event = lobby.tournament;
     const fixture = event?.fixtures.find(game => game.id === (lobby.currentFixture ?? lobby.nextFixture));
     const locked = lobby.running || Boolean(lobby.currentFixture) || Boolean(event && !fixture);
-    const signedIn = lobby.members.filter(seat => seat.online && seat.team !== null);
+    const brush = Boolean(lobby.brushSeconds);
+    const signedIn = lobby.members.filter(seat => seat.online && (brush ? seat.id === lobby.hostId : seat.team !== null));
     const ready = signedIn.filter(seat => seat.ready).length;
     const oldHost = lobby.competitive && !event && typeof lobby.fillAI !== 'boolean';
     const fillAI = lobby.fillAI === true && !event;
     const aiSeats = lobby.size * 2 - signedIn.length;
-    const enoughPlayers = ready > 0 && ready === signedIn.length && (fillAI || !lobby.competitive || aiSeats === 0);
-    $('lan-room').textContent = '房間 ' + lobby.room + ' · ' + lobby.size + ' 對 ' + lobby.size +
-      (lobby.competitive ? ' 對戰' : ' 練習') + ' · 真人已準備 ' + ready + '/' + signedIn.length;
+    const enoughPlayers = ready > 0 && ready === signedIn.length && (brush || fillAI || !lobby.competitive || aiSeats === 0);
+    $('lan-room').textContent = '房間 ' + lobby.room + ' · ' + (brush ? '刷分賽 ' + lobby.brushSeconds / 60 + ' 分鐘' :
+      lobby.size + ' 對 ' + lobby.size + (lobby.competitive ? ' 對戰' : ' 練習')) + ' · 真人已準備 ' + ready + '/' + signedIn.length;
     if (shareRoom !== lobby.room) {
       shareRoom = lobby.room;
       share.open = host;
@@ -427,15 +429,18 @@ export function makeLan(onState, onMessage, options, controls) {
     }
     $('lan-ready').textContent = own?.ready ? '取消準備' : '準備';
     renderEvent(event, fixture, host, online, locked);
-    $('lan-ready').disabled = !online || own?.team == null || locked;
+    $('lan-ready').hidden = brush && !host;
+    $('lan-ready').disabled = !online || (brush ? !host : own?.team == null) || locked;
+    $('lan-watch').hidden = brush;
     $('lan-watch').disabled = !online || own?.team == null || locked;
     $('lan-start').hidden = !host;
     $('lan-start').textContent = event ? '開始這場賽事' : '開始比賽';
     $('lan-start').disabled = !online || locked || !enoughPlayers;
-    $('lan-ai-setting').hidden = !host || Boolean(event) || !lobby.competitive || oldHost;
+    $('lan-ai-setting').hidden = brush || !host || Boolean(event) || !lobby.competitive || oldHost;
     fillAIControl.checked = fillAI;
     fillAIControl.disabled = !online || locked;
-    const aiNotice = oldHost ? '房主服務版本較舊。請房主更新並重新啟動服務，再建立房間使用 AI 補位。' :
+    const aiNotice = brush ? '房主操控唯一一台得分手，其他玩家可觀戰。' :
+      oldHost ? '房主服務版本較舊。請房主更新並重新啟動服務，再建立房間使用 AI 補位。' :
       fillAI ? '開賽時由 AI 補 ' + aiSeats + ' 席。' : lobby.competitive ? '須有六名真人入席。' : '';
     const readyNotice = !signedIn.length ? '請先選擇飛手席位。' :
       ready < signedIn.length ? '等待 ' + (signedIn.length - ready) + ' 位飛手按「準備」。' :
@@ -447,8 +452,11 @@ export function makeLan(onState, onMessage, options, controls) {
     const size = $('room-size');
     size.value = lobby.size;
     size.disabled ||= lobby.competitive;
-    $('room-brush').disabled ||= Boolean(event);
-    $('seats').replaceChildren(...[0, 1].map(team => {
+    const format = $('room-brush');
+    format.value = String(lobby.brushSeconds ?? 0);
+    format.disabled ||= Boolean(event) || typeof lobby.brushSeconds !== 'number';
+    $('seats').hidden = brush;
+    if (!brush) $('seats').replaceChildren(...[0, 1].map(team => {
       const group = make('div');
       group.append(make('h3', fixture ? TEAM_NAMES[team] + ' · ' + event.teams[fixture.teams[team]] : TEAM_NAMES[team]));
       for (const role of rolesFor(lobby.size)) {
@@ -514,6 +522,7 @@ export function makeLan(onState, onMessage, options, controls) {
       }
     },
     size(size) { send({ type: 'size', size }); },
+    brush(seconds) { send({ type: 'brush-format', seconds }); },
     act(action) { send({ type: 'action', action }); },
     requestTrace(goalId, requestId) { send({ type: 'trace', goalId, requestId }); },
     requestSummary() { send({ type: 'summary' }); },
@@ -523,7 +532,7 @@ export function makeLan(onState, onMessage, options, controls) {
       if (now - lastPong > 12000) { client.close(); return; }
       if (now - lastPing > 1300) { lastPing = now; send({ type: 'ping', now }); }
       if (input && lobby?.running && now - lastInput >= 24 && client.bufferedAmount < 2048 &&
-          lobby.members.some(seat => seat.id === member && seat.team !== null) &&
+          (lobby.brushPilotId ? lobby.brushPilotId === member : lobby.members.some(seat => seat.id === member && seat.team !== null)) &&
           (!lastControls || now - lastInput >= 110 ||
             Object.keys(input).some(axis => Math.abs(input[axis] - lastControls[axis]) >= .008))) {
         lastInput = now;

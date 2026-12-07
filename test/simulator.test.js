@@ -423,20 +423,21 @@ test('shared matches give player 2 independent controls and a valid role', () =>
   }
 });
 
-test('one- and two-minute score attacks finish on time with the higher score or a draw', () => {
-  for (const [brushSeconds, score, winner] of [[60, [3, 1], 0], [120, [2, 2], null], [120, [0, 2], 1]]) {
-    const game = gameCreate({ mode: 'match', settings: { brushSeconds } });
-    for (const drone of game.drones) drone.ai = false;
+test('local and LAN score attacks finish with the single pilot score after the selected duration', () => {
+  for (const [mode, brushSeconds] of [['match', 60], ['lan', 120]]) {
+    const game = gameCreate({ mode, settings: { brushSeconds }, matchKind: 'versus', pilotId: 'host' });
+    assert.deepEqual(game.drones.map(({ id, role, ai }) => ({ id, role, ai })), [{ id: 'host', role: 'striker', ai: false }]);
+    assert.equal(game.goals.length, 1);
     run(game, 3, {});
     assert.equal(game.phase, 'playing');
     assert.equal(game.remaining, brushSeconds);
-    game.score = score;
+    game.score[0] = 3;
     run(game, brushSeconds - 1, {});
     assert.equal(game.phase, 'playing');
     run(game, 1, {});
     assert.equal(game.phase, 'finished');
-    assert.deepEqual(game.sets, [score]);
-    assert.equal(game.events.at(-1).team, winner);
+    assert.deepEqual(game.sets, [[3, 0]]);
+    assert.equal(game.events.at(-1).type, 'finished');
   }
 });
 

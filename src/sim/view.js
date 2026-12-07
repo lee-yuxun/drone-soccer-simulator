@@ -348,7 +348,7 @@ export function createView(container) {
         const pose = chasePose(point, yaw, state.field);
         position = pose.eye;
         look.copy(pose.target);
-        if (state.mode === 'brush') {
+        if (state.soloBrush) {
           const goal = state.goals[0];
           const distance = Math.hypot(point.x - position.x, point.z - position.z);
           const goalAhead = (goal.x - position.x) * c + (goal.z - position.z) * s;
@@ -411,7 +411,7 @@ export function createView(container) {
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        const fov = state.mode === 'brush' && lens === 'follow' ? 74 : 44;
+        const fov = state.soloBrush && lens === 'follow' ? 74 : 44;
         if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
           paneCamera.fov = fov;
