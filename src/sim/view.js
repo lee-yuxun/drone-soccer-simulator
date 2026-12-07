@@ -350,9 +350,11 @@ export function createView(container) {
         look.copy(pose.target);
         if (state.mode === 'brush') {
           const goal = state.goals[0];
-          look.set(point.x + c * .85,
-            point.y + .17 + T.MathUtils.clamp((goal.y - point.y) * .22, -.25, .48),
-            point.z + s * .85);
+          const distance = Math.hypot(point.x - position.x, point.z - position.z);
+          const goalAhead = (goal.x - position.x) * c + (goal.z - position.z) * s;
+          const droneAngle = Math.atan2(point.y - position.y, distance);
+          const lookAngle = goalAhead > .4 ? (droneAngle + Math.atan2(goal.y - position.y, goalAhead)) / 2 : droneAngle * .65;
+          look.set(point.x + c * .85, position.y + Math.tan(lookAngle) * (distance + .85), point.z + s * .85);
         }
       }
     } else if (state.field.length > 8) {
@@ -409,8 +411,10 @@ export function createView(container) {
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        if (paneCamera.aspect !== aspect) {
+        const fov = state.mode === 'brush' && lens === 'follow' ? 74 : 44;
+        if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
+          paneCamera.fov = fov;
           paneCamera.updateProjectionMatrix();
         }
         renderer.setViewport(...bounds);
