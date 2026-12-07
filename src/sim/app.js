@@ -10,6 +10,7 @@ import { makeReplay, saveTrace, savedTrace } from './replay.js';
 import { mountRulesLesson } from './rules-lesson.js';
 import { createOnlineMotion } from './online-motion.js';
 import { startAccess } from './access-ui.js';
+import { advanceQuickExperience, newQuickExperience, quickPhases, quickRemaining } from './quick-experience.js';
 
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
@@ -39,6 +40,7 @@ let selectedLevel = Number(read('level', 1)) || 1;
 selectedLevel = Math.min(levels.length, Math.max(1, selectedLevel));
 let mode = 'free';
 let local;
+let quickRun;
 let remote;
 let remoteId;
 let toastUntil = 0;
@@ -171,6 +173,7 @@ function syncTabs() {
   const state = stateNow();
   document.body.toggleAttribute('data-solo-brush', Boolean(state?.soloBrush));
   document.body.toggleAttribute('data-duel-brush', Boolean(state?.duelBrush));
+  document.body.toggleAttribute('data-quick', mode === 'quick');
   for (const node of document.querySelectorAll('[data-mode]')) {
     node.setAttribute('aria-pressed', String(node.dataset.mode === mode));
   }
@@ -195,7 +198,7 @@ function openMode(value) {
     brushSeconds: mode === 'brush' ? options.soloBrushSeconds : options.brushSeconds,
     duelBrush: options.duelBrush,
   };
-  local = gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
+  local = mode === 'quick' ? makeQuickPhase() : gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
     pilotRole: options.pilotRole, matchKind: options.matchKind, controls, course, settings, difficulty: options.difficulty,
   });
   timing = {};
@@ -217,6 +220,51 @@ function openMode(value) {
 
 function isShared() { return mode === 'match' && local?.matchKind !== 'solo'; }
 
+function makeQuickPhase() {
+  return gameCreate({ mode: 'training', drill: quickPhases[quickRun.phase].level,
+    controls: { ...controls, stabilize: true }, course: { ...courseDefaults, timeScale: 1 }, difficulty: 'easy' });
+}
+
+function startQuick() {
+  $('quick-dialog').close();
+  quickRun = newQuickExperience(Date.now());
+  openMode('quick');
+  $('stage').focus({ preventScroll: true });
+}
+
+function advanceQuick(outcome) {
+  if (!advanceQuickExperience(quickRun, Date.now(), outcome)) return;
+  toastUntil = 0;
+  ui['event-toast'].hidden = true;
+  if (quickRun.finished) {
+    local.phase = 'finished';
+    for (const drone of local.drones) drone.armed = false;
+    const outcomes = { passed: '完成', skipped: '已跳過', timeout: '時間到' };
+    setText($('quick-result-title'), quickRun.outcomes.every(value => value === 'passed') ? '完成快速體驗' : '體驗結束');
+    $('quick-outcomes').replaceChildren(...quickPhases.map(({ title }, index) =>
+      make('li', title + ' · ' + outcomes[quickRun.outcomes[index]])));
+    $('quick-result').hidden = false;
+    if (!document.querySelector('dialog[open]')) $('quick-result-title').focus({ preventScroll: true });
+  } else {
+    local = makeQuickPhase();
+    local.paused = $('pause-dialog').open;
+    accumulator = 0;
+    changeCamera(initialCamera);
+    if (document.activeElement === $('quick-skip')) $('stage').focus({ preventScroll: true });
+  }
+  input.clear();
+  updateHud(performance.now());
+}
+
+function restartCurrent() {
+  if (mode === 'lan') return;
+  if (mode === 'quick') {
+    advanceQuick();
+    if (quickRun.finished) return;
+  }
+  openMode(mode);
+}
+
 function action(name, player = 1) {
   audio.enable();
   if (name === 'camera') {
@@ -229,7 +277,7 @@ function action(name, player = 1) {
     return;
   }
   if (name === 'reset') {
-    if (mode !== 'lan') openMode(mode);
+    restartCurrent();
     return;
   }
   if (replay.active) return;
@@ -331,8 +379,10 @@ function updateHud(now) {
     state.wins.join('–') : training ? '訓練剩餘' : '飛行時間');
   const timerValue = competitive || state.phase === 'countdown' ? Math.ceil(Math.max(0, remaining ?? 0)) :
     training ? Math.ceil(Math.max(0, training.level.limit * training.settings.timeScale - training.elapsed)) : state.time;
-  setText(ui['time-label'], timerLabel);
-  setText(ui.clock, clock(timerValue));
+  const quick = mode === 'quick';
+  setText(ui['time-label'], quick ? '體驗剩餘' : timerLabel);
+  setText(ui.clock, clock(quick ? Math.ceil(quickRemaining(quickRun, Date.now()) / 1000) : timerValue));
+  $('quick-guide').hidden = !quick || quickRun.finished;
   const brushStatus = $('brush-status');
   brushStatus.hidden = !soloBrush;
   if (soloBrush) {
@@ -394,10 +444,11 @@ function updateHud(now) {
   ui.arm.firstChild.nodeValue = player?.armed ? '鎖定馬達 ' : '解鎖馬達 ';
   ui.arm.disabled = !player?.active || player.flipped || Boolean(player.recovering) || tipping || finishedTraining ||
     ['inspection', 'break', 'finished'].includes(state.phase) || state.brushSeconds && state.phase === 'countdown' || replay.active;
-  ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || replay.active;
+  ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || quick && quickRun.finished || replay.active;
   ui.stop.disabled = !player?.active || !player.armed || finishedTraining || replay.active;
-  ui.reset.disabled = mode === 'lan' || replay.active;
+  ui.reset.disabled = mode === 'lan' || quick && quickRun.finished || replay.active;
   const primaryController = input.controller(0);
+  if (quick && !quickRun.finished) updateQuickGuide(primaryController);
   const padSource = primaryController.touching ? '觸控雙搖桿' :
     primaryController.pad ? primaryController.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
   setText(ui['input-status'], padSource + (mode === 'lan' ? ' · ' +
@@ -408,7 +459,7 @@ function updateHud(now) {
   const title = titleForState(state);
   const trainingCountdown = training && state.phase === 'countdown';
   const banner = training && (finishedTraining || trainingCountdown || state.phase === 'inspection') ? '' : title;
-  ui.banner.hidden = !banner || replay.active;
+  ui.banner.hidden = quick || !banner || replay.active;
   setText(ui.banner, banner);
   if (now > toastUntil) ui['event-toast'].hidden = true;
   if (training) {
@@ -439,6 +490,28 @@ function updateHud(now) {
   if (timing.sets) setText(timing.sets, setsText);
   if (timing.penalties) setText(timing.penalties, '犯規 ' + (state.penalties ?? [0, 0]).join(' : '));
   if (timing.analysis) timing.analysis.hidden = !state.trace?.goals.length && !state.traceGoals?.length;
+}
+
+function updateQuickGuide(controller) {
+  const phase = quickPhases[quickRun.phase];
+  const step = Math.min(local.training.stage, phase.prompts.length - 1);
+  setText($('quick-phase-title'), phase.title + ' · ' + (quickRun.phase + 1) + '/' + quickPhases.length);
+  setText($('quick-prompt'), phase.prompts[step]);
+  const touch = touchPreference && (touchDevice.matches || navigator.maxTouchPoints > 0);
+  const modeOne = controls.stickMode === 1;
+  const [up, down, leftYaw, rightYaw, forward, back, left, right] = controls.keys.map(humanKey);
+  const hints = quickRun.phase === 0 ? [
+    ['Space 解鎖 · ' + up + '／' + down + ' 升降', '解鎖後，上下推油門桿', '點解鎖，再上下拖動' + (modeOne ? '右' : '左') + '搖桿'],
+    [forward + '／' + back + ' 前後', '前後推俯仰桿', '上下拖動' + (modeOne ? '左' : '右') + '搖桿'],
+    [left + '／' + right + ' 左右平移', '左右推滾轉桿', '左右拖動右搖桿'],
+    [leftYaw + '／' + rightYaw + ' 轉向', '左右推偏航桿', '左右拖動左搖桿'],
+  ][step] : quickRun.phase === 1 ? [
+    forward + '／' + back + ' 前後 · ' + up + '／' + down + ' 升降',
+    '用俯仰桿控制前後，用油門桿控制高度',
+    '上下拖動' + (modeOne ? '左桿前後、右桿升降' : '右桿前後、左桿升降'),
+  ] : [left + '／' + right + ' 左右平移', '左右推滾轉桿', '左右拖動右搖桿'];
+  setText($('quick-input-help'), hints[controller.profile ? 1 : touch ? 2 : 0]);
+  setText($('quick-skip'), quickRun.phase === quickPhases.length - 1 ? '結束體驗' : '下一項');
 }
 
 function optionMenu(label, values, selected, run, id) {
@@ -477,13 +550,17 @@ function renderMode() {
   const extra = ui['mode-extra'];
   const selectorSlot = $('training-controls');
   const result = $('training-result');
+  $('quick-result').hidden = true;
   extra.replaceChildren();
   selectorSlot.replaceChildren();
   selectorSlot.hidden = mode !== 'training';
   $('training-strip').hidden = mode !== 'training';
   result.replaceChildren();
   result.hidden = true;
-  if (mode === 'training') {
+  if (mode === 'quick') {
+    setText(ui['mode-title'], '快速體驗');
+    setText(ui['mode-copy'], '依序練習操控、進攻和防守。暫停或重設飛機時，體驗仍繼續計時。');
+  } else if (mode === 'training') {
     const training = local.training;
     setText(ui['mode-title'], training.level.title);
     setText(ui['mode-copy'], training.level.help);
@@ -637,7 +714,8 @@ document.addEventListener('click', event => {
   if (!node) return;
   audio.enable();
   const { mode: value, dialog } = node.dataset;
-  if (value === 'match') openDialog('match-start-dialog');
+  if (value === 'quick') { if (mode !== 'quick' || quickRun.finished) openDialog('quick-dialog'); }
+  else if (value === 'match') openDialog('match-start-dialog');
   else if (value === 'brush') openDialog('brush-dialog');
   else if (value) openMode(value);
   if (dialog) openDialog(dialog);
@@ -671,6 +749,10 @@ $('brush-form').onsubmit = event => {
   $('flight-dialog').close();
   openMode('brush');
 };
+$('quick-start').onclick = startQuick;
+$('quick-retry').onclick = startQuick;
+$('quick-skip').onclick = () => advanceQuick('skipped');
+$('quick-exit').onclick = () => openMode('free');
 $('match-start-form').onchange = updateMatchHelp;
 $('match-start-form').onsubmit = event => {
   event.preventDefault();
@@ -699,7 +781,7 @@ $('reset-keys-p2').onclick = () => {
 };
 $('controller-dialog').addEventListener('close', () => input.cancel());
 for (const id of ['arm', 'reset', 'turtle', 'stop', 'pause']) $(id).onclick = () => { action(id); $(id).blur(); };
-$('restart-run').onclick = () => { $('pause-dialog').close(); openMode(mode); };
+$('restart-run').onclick = () => { $('pause-dialog').close(); restartCurrent(); };
 $('return-free').onclick = () => { $('pause-dialog').close(); openMode('free'); };
 $('arm-p2').onclick = () => action('arm', 2);
 $('turtle-p2').onclick = () => action('turtle', 2);
@@ -1023,6 +1105,10 @@ function frame(now) {
   const anyDialog = Boolean(document.querySelector('dialog[open]'));
   const blocked = anyDialog || replay.active;
   const viewingRules = $('rules-dialog').open;
+  if (mode === 'quick') {
+    const run = local.training;
+    advanceQuick(run.result && run.stage === run.level.stages.length ? 'passed' : undefined);
+  }
   const values = input.poll(blocked);
   const partner = input.secondaryInput(blocked);
   if (mode === 'lan') lan.tick(now, values);
@@ -1035,7 +1121,7 @@ function frame(now) {
       }
       accumulator -= STEP;
     }
-    if (local.training && local.time - lastTrialSample >= .1) {
+    if (mode === 'training' && local.training && local.time - lastTrialSample >= .1) {
       lastTrialSample = local.time;
       const actor = local.drones[0];
       trainingPath.push({ id: '實飛', team: 1, role: 'striker', t: local.time, active: true,
@@ -1063,7 +1149,8 @@ function frame(now) {
     lastDraw = now;
     const online = mode === 'lan';
     view.draw(online ? onlineMotion.sample(state, own, now) : state, own, sinceDraw, {
-      training: mode === 'training' ? local.training : null, hints: course.hints,
+      training: mode === 'training' || mode === 'quick' && !quickRun.finished ? local.training : null,
+      hints: mode === 'quick' || course.hints,
       partner: isShared() ? secondPilotId : undefined, partnerLens: partnerCamera, online });
   }
 }

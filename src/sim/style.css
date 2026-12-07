@@ -38,6 +38,7 @@ input[type=text],input:not([type]){width:min(100%,10rem);padding:6px 8px;border:
 .viewport{position:relative;height:clamp(350px,calc(100dvh - 246px),880px);background:#111d2b;border-block:1px solid var(--line)}
 #stage,#stage canvas{display:block;width:100%;height:100%}
 #stage{touch-action:pan-y}
+#stage:focus{outline:none}
 #stage:is([data-touch-flight],[data-orbit-camera]){touch-action:none;user-select:none;-webkit-user-select:none}
 .touch-stick{position:absolute;z-index:2;pointer-events:none;width:clamp(82px,14vmin,120px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;border:1px solid #cee2f6aa;background:#0e192888;box-shadow:inset 0 0 0 8px #0e19284d}
 .touch-stick i{position:absolute;top:50%;left:50%;width:32%;aspect-ratio:1;border-radius:50%;background:var(--accent);transform:translate(calc(-50% + var(--stick-x)),calc(-50% + var(--stick-y)))}
@@ -255,9 +256,26 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 [data-solo-brush] .telemetry div:first-child { border-right: 0; min-width: 56px; }
 [data-duel-brush] :is(.team-symbol, #event-toast, .telemetry div:not(:first-child)) { display: none; }
 [data-duel-brush] .telemetry div:first-child { border-right: 0; min-width: 56px; }
+#quick-dialog { width: min(420px, calc(100% - 26px)); }
+#quick-dialog > p { color: var(--muted); }
+#quick-dialog .primary { width: 100%; min-height: 44px; }
+[data-quick] .statbar { grid-template-columns: 1fr; min-height: 58px; }
+[data-quick] :is(.statbar .team, #role-tag, .telemetry div:not(:first-child)) { display: none; }
+[data-quick] .telemetry div:first-child { border-right: 0; }
+#quick-guide { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+#quick-guide h2,#quick-guide p { margin: 0; }
+#quick-guide h2 { font-size: .92rem; }
+#quick-guide p { font-size: .84rem; }
+#quick-input-help { color: var(--muted); }
+#quick-skip { flex-shrink: 0; min-height: 38px; font-size: .85rem; }
+#quick-outcomes { list-style: none; padding: 0; margin-block: 10px; }
 @media(max-width:690px){
   .modes { gap: 5px; }
   .modes button { font-size: .84rem; padding-inline: 6px; }
+}
+@media(max-width:430px){
+  .modes { gap: 3px; padding: 3px; }
+  .modes button { font-size: .78rem; padding-inline: 4px; }
 }
 .match-duration { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
 #shared-help { font-size: .9rem; color: var(--muted); }

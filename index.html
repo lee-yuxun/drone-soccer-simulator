@@ -16,6 +16,7 @@
     <span><strong>足球無人機</strong><small>飛行模擬器</small></span>
   </a>
   <nav class="modes" aria-label="模式">
+    <button type="button" data-mode="quick" aria-pressed="false">快速體驗</button>
     <button type="button" data-mode="free" aria-pressed="true">自由飛行</button>
     <button type="button" data-mode="training" aria-pressed="false">30 級訓練</button>
     <button type="button" data-mode="brush" aria-pressed="false">刷分賽</button>
@@ -43,8 +44,16 @@
       <div class="team blue"><strong id="blue-score">00</strong><span id="blue-team">藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
       <p id="brush-status" role="status" hidden></p>
     </header>
+    <section id="quick-guide" aria-labelledby="quick-phase-title" hidden>
+      <div role="status">
+        <h2 id="quick-phase-title"></h2>
+        <p id="quick-prompt"></p>
+        <p id="quick-input-help"></p>
+      </div>
+      <button type="button" id="quick-skip">下一項</button>
+    </section>
     <div class="viewport">
-      <div id="stage"></div>
+      <div id="stage" tabindex="-1"></div>
       <div class="touch-stick" id="touch-left" aria-hidden="true" hidden><i></i></div>
       <div class="touch-stick" id="touch-right" aria-hidden="true" hidden><i></i></div>
       <div class="touch-stick" id="touch-p2-left" aria-hidden="true" hidden><i></i></div>
@@ -86,6 +95,14 @@
       </div>
       <p id="event-toast" class="toast" role="status" hidden></p>
       <section id="training-result" class="result" aria-labelledby="training-result-title" hidden></section>
+      <section id="quick-result" class="result" aria-labelledby="quick-result-title" hidden>
+        <h2 id="quick-result-title" tabindex="-1">體驗結束</h2>
+        <ul id="quick-outcomes"></ul>
+        <div class="training-result-actions">
+          <button type="button" id="quick-retry" class="primary">再體驗一次</button>
+          <button type="button" id="quick-exit">返回自由飛行</button>
+        </div>
+      </section>
     </div>
     <div class="actionbar">
       <button type="button" class="primary" id="arm">解鎖馬達 <kbd>Space</kbd></button>
@@ -126,6 +143,11 @@
   <footer>課程／模擬器設計：李宇軒 Xuan</footer>
 </main>
 
+<dialog id="quick-dialog" aria-labelledby="quick-title">
+  <div class="dialog-head"><h2 id="quick-title">快速體驗</h2><button type="button" data-close>取消</button></div>
+  <p>依序練習操控、進攻得分與防守攔截。體驗從開始計時，每次最多 4 分鐘。</p>
+  <button type="button" class="primary" id="quick-start">開始 4 分鐘體驗</button>
+</dialog>
 <dialog id="brush-dialog" aria-labelledby="brush-title">
   <div class="dialog-head"><h2 id="brush-title">刷分賽</h2><button type="button" data-close>取消</button></div>
   <p>操控一台得分手，對準球門直線過門。每次得分後回到己方半場，再挑戰下一球。</p>

@@ -303,7 +303,8 @@ export function createView(container) {
     clear(markers);
     if (!training || !hints || training.result) return;
     const stages = !training.started && training.takeoffTarget ?
-      [{ p: training.takeoffTarget, radius: .19 }] : training.level.stages.slice(training.stage, training.stage + 5);
+      [{ p: training.takeoffTarget, radius: .19 }] :
+      training.level.stages.slice(training.stage, training.stage + (training.level.previewStages ?? 5));
     for (const [index, stage] of stages.entries()) {
       if (!stage.p || stage.type === 'check') continue;
       const bright = index === 0;

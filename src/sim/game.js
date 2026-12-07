@@ -21,7 +21,7 @@ export function gameCreate(options = {}) {
   const { mode = 'free', level = 1, profileId = 'course-3v3', pilotId = 'pilot', roster = [],
     pilotRole, controls, course, settings, difficulty = 'normal', size } = options;
   const profile = profiles[profileId] ?? profiles['course-3v3'];
-  const practice = mode === 'training' ? levels[clamp(level - 1, 0, levels.length - 1)] : null;
+  const practice = mode === 'training' ? options.drill ?? levels[clamp(level - 1, 0, levels.length - 1)] : null;
   const match = mode === 'brush' || mode === 'match' || mode === 'lan';
   const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : mode === 'brush' ? 60 : 0;
   const duelBrush = mode === 'match' && brushSeconds > 0 && settings?.duelBrush === true;
@@ -44,6 +44,10 @@ export function gameCreate(options = {}) {
     training: practice ? newTraining(practice, { ...courseDefaults, ...course }) : null,
   };
   game.drones = createRoster(game, roster);
+  if (practice?.airborneStart) {
+    game.training.takeoffTarget = null;
+    game.training.started = true;
+  }
   if (match) {
     game.phase = 'countdown';
     game.remaining = 3;
@@ -79,12 +83,14 @@ function createRoster(game, roster) {
     }));
   }
   const start = game.practice?.start ?? [-1.45, radius, 0, 0];
-  const [x, , z, yaw] = start;
-  const player = droneAt({ id: game.pilotId, x, y: radius, z, yaw });
+  const [x, height, z, yaw] = start;
+  const player = droneAt({ id: game.pilotId, x, y: game.practice?.airborneStart ? height : radius, z, yaw });
+  if (game.practice?.airborneStart) player.armed = true;
   if (game.practice?.opponent) {
     const attacking = game.practice.opponent === 'attack';
+    const [opponentX, opponentY, opponentZ] = game.practice.opponentStart ?? [attacking ? 1.3 : 1.5, radius, attacking ? 0 : .55];
     return [player, droneAt({ id: 'AI-training', team: 1, role: attacking ? 'striker' : 'defender',
-      ai: true, x: attacking ? 1.3 : 1.5, y: radius, z: attacking ? 0 : .55, yaw: Math.PI })];
+      ai: true, x: opponentX, y: opponentY, z: opponentZ, yaw: Math.PI })];
   }
   return [player];
 }
@@ -390,6 +396,9 @@ export function tickGame(game, inputs = {}, dt = STEP) {
       if (game.training.started && drone.id === game.pilotId) {
         trainingGoals.push(goal.id);
         emit(game, 'goal', { team: drone.team, player: drone.id });
+      } else if (drone.ai && game.practice.opponentStart) {
+        moveDrone(drone, ...game.practice.opponentStart);
+        drone.aiApproach = false;
       }
     } else registerScore(game, drone, goal);
   }
