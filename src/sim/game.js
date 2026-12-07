@@ -24,17 +24,18 @@ export function gameCreate(options = {}) {
   const practice = mode === 'training' ? levels[clamp(level - 1, 0, levels.length - 1)] : null;
   const match = mode === 'brush' || mode === 'match' || mode === 'lan';
   const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : mode === 'brush' ? 60 : 0;
-  const soloBrush = brushSeconds > 0;
+  const duelBrush = mode === 'match' && brushSeconds > 0 && settings?.duelBrush === true;
+  const soloBrush = brushSeconds > 0 && !duelBrush;
   const goals = standardGoals(field.length);
-  const teamSize = soloBrush ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
+  const teamSize = brushSeconds ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
   const game = {
     id: randomId(), options, mode, pilotId, profileId, teamSize, difficulty, match, practice,
-    pilotRole: !soloBrush && pilotRole === 'defender' ? 'defender' : 'striker',
-    matchKind: !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
+    pilotRole: !brushSeconds && pilotRole === 'defender' ? 'defender' : 'striker',
+    matchKind: duelBrush ? 'versus' : !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
     field: practice?.field ?? { ...field, height: settings?.height === 4 && !profile.manual ? 4 : field.height },
     goals: practice?.goals ?? (soloBrush ? goals.filter(goal => goal.direction > 0) : goals),
     controls: { ...controlDefaults, ...controls }, manual: match && profile.manual,
-    brushSeconds, soloBrush,
+    brushSeconds, soloBrush, duelBrush,
     setSeconds: brushSeconds || (profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds),
     breakSeconds: profile.manual ? profile.breakSeconds : settings?.breakSeconds ?? profile.breakSeconds,
     events: [], eventId: 0, time: 0, phase: 'playing', remaining: 0, paused: false,
@@ -55,8 +56,10 @@ export function gameCreate(options = {}) {
 }
 
 function createRoster(game, roster) {
-  if (game.soloBrush) {
-    return [droneAt({ id: game.pilotId, x: -(game.field.length / 2 - takeoffArea.depth * .79) })];
+  if (game.brushSeconds) {
+    const distance = game.field.length / 2 - takeoffArea.depth * .79;
+    const pilot = droneAt({ id: game.pilotId, x: -distance });
+    return game.duelBrush ? [pilot, droneAt({ id: secondPilotId, team: 1, x: distance, yaw: Math.PI })] : [pilot];
   }
   if (game.match) {
     const localRoster = game.mode === 'match' ? [{ id: game.pilotId, team: 0, role: game.pilotRole }] : roster;
@@ -97,7 +100,7 @@ export function doAction(game, id, action) {
     if (game.phase !== 'countdown' && timeValid(game.phase)) {
       drone.armed = !drone.armed;
       emit(game, drone.armed ? 'arm' : 'disarm', { player: id });
-    } else if (game.match && !game.soloBrush && game.phase === 'countdown' && !drone.early) {
+    } else if (game.match && !game.brushSeconds && game.phase === 'countdown' && !drone.early) {
       drone.early = true;
       foul(game, drone, '提前解鎖起飛');
     }
@@ -162,15 +165,16 @@ function endPenalty(game) {
 }
 
 function advanceSet(game) {
-  if (game.soloBrush) {
+  const winner = game.score[0] === game.score[1] ? null : game.score[0] > game.score[1] ? 0 : 1;
+  if (game.brushSeconds) {
     game.sets.push([...game.score]);
     for (const goal of game.trace.goals) goal.setEnded = true;
+    if (game.duelBrush && winner !== null) game.wins[winner]++;
     game.remaining = 0;
     game.phase = 'finished';
-    emit(game, 'finished', { team: null });
+    emit(game, 'finished', { team: game.duelBrush ? winner : null });
     return;
   }
-  const winner = game.score[0] === game.score[1] ? null : game.score[0] > game.score[1] ? 0 : 1;
   if (winner === null) {
     game.phase = 'golden';
     game.remaining = 0;
@@ -358,7 +362,7 @@ export function tickGame(game, inputs = {}, dt = STEP) {
     boundDrone(drone, game.field, game.controls.bounce);
     if (game.match && wasHome !== inHome(drone)) emit(game, 'half', { player: drone.id, home: !wasHome });
   }
-  for (const [i, a] of live.entries()) {
+  if (!game.duelBrush) for (const [i, a] of live.entries()) {
     for (const b of live.slice(i + 1)) {
       collideDrones(a, b, game.controls.bounce);
       if (game.training && a.id === game.pilotId && a.nextContacts.has(b.id) &&
@@ -367,6 +371,7 @@ export function tickGame(game, inputs = {}, dt = STEP) {
   }
   for (const drone of live) {
     for (const goal of game.goals) {
+      if (game.duelBrush && goal.direction === homeSide(drone.team)) continue;
       resolveGoalContact(drone, goal, game.controls.bounce);
       if (crossedGoal(drone, goal)) crossings.push({ drone, goal });
       if (game.match && drone.role !== 'striker' && homeSide(drone.team) === goal.direction && !game.penalty) {
@@ -400,9 +405,10 @@ export function tickGame(game, inputs = {}, dt = STEP) {
   if (game.penalty && game.penalty.lasts <= 0) endPenalty(game);
   if (!game.penalty) {
     for (const team of [0, 1]) {
-      const airborne = game.drones.filter(drone => drone.team === team && drone.active && drone.p.y > radius + .02);
-      const returned = game.soloBrush ? inHome(game.drones[0]) : airborne.every(inHome);
-      if (game.blocked[team] && returned) {
+      if (!game.blocked[team]) continue;
+      const pilots = game.drones.filter(drone => drone.active && drone.team === team);
+      const returned = game.brushSeconds ? pilots.some(inHome) : pilots.filter(drone => drone.p.y > radius + .02).every(inHome);
+      if (returned) {
         game.blocked[team] = false;
         game.attackStart[team] = game.time;
         const goal = game.trace.goals.findLast(goal => goal.team === team && goal.returned == null);
@@ -417,7 +423,8 @@ export function tickGame(game, inputs = {}, dt = STEP) {
 
 export function snapshot(game) {
   return {
-    id: game.id, mode: game.mode, profileId: game.profileId, brushSeconds: game.brushSeconds, soloBrush: game.soloBrush,
+    id: game.id, mode: game.mode, profileId: game.profileId, brushSeconds: game.brushSeconds,
+    soloBrush: game.soloBrush, duelBrush: game.duelBrush,
     field: game.field, goals: game.goals,
     phase: game.phase, time: game.time, remaining: game.penalty?.lasts ?? game.remaining,
     setNumber: game.setNumber, score: game.score, blocked: game.blocked, wins: game.wins, sets: game.sets,

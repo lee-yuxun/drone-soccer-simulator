@@ -141,6 +141,8 @@
 <dialog id="match-start-dialog" aria-labelledby="match-start-title">
   <div class="dialog-head"><h2 id="match-start-title">選擇對戰方式</h2><button type="button" data-close>取消</button></div>
   <form id="match-start-form">
+    <label class="match-duration">賽制 <select id="match-format" name="brush-seconds"><option value="0">標準對戰</option><option value="60">單人刷分 · 1 分鐘</option><option value="120">單人刷分 · 2 分鐘</option><option value="duel-60">雙人刷分 · 1 分鐘</option><option value="duel-120">雙人刷分 · 2 分鐘</option></select></label>
+    <p id="brush-help" hidden></p>
     <fieldset class="match-roles">
       <legend>玩法</legend>
       <label><input type="radio" name="match-kind" value="solo" checked><span><strong>單人練習賽</strong><small>你和 AI 隊友一起對抗藍隊。</small></span></label>
@@ -148,8 +150,6 @@
       <label><input type="radio" name="match-kind" value="coop"><span><strong>同機雙人合作</strong><small>兩人各操控一台紅隊無人機，一起對抗 AI。</small></span></label>
     </fieldset>
     <p id="shared-help" hidden>兩位玩家各有自己的飛行視角。可接兩支手把或 ELRS 遙控器，也可共用一把鍵盤。</p>
-    <label class="match-duration">賽制 <select id="match-format" name="brush-seconds"><option value="0">標準對戰</option><option value="60">刷分賽 · 1 分鐘</option><option value="120">刷分賽 · 2 分鐘</option></select></label>
-    <p id="brush-help" hidden>一台得分手、一座球門。得分後回到己方半場，再挑戰下一球。</p>
     <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘快打</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
     <fieldset class="match-roles">
       <legend>玩家 1 的紅隊角色</legend>

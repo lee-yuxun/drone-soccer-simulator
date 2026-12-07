@@ -14,12 +14,13 @@ import { startAccess } from './access-ui.js';
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
-  brushSeconds: 0, soloBrushSeconds: 60,
+  brushSeconds: 0, duelBrush: false, soloBrushSeconds: 60,
   ...read('match-options', {}) };
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單人練習賽', versus: '同機雙人對抗', coop: '同機雙人合作' };
 const matchFormats = [[0, '標準對戰'], [60, '刷分賽 · 1 分鐘'], [120, '刷分賽 · 2 分鐘']];
+const pilotNames = ['玩家 1', '玩家 2'];
 const ui = {};
 for (const id of ['red-score', 'blue-score', 'red-team', 'blue-team', 'time-label', 'clock', 'role-tag', 'banner', 'altitude', 'speed',
   'collisions', 'event-toast', 'arm', 'reset', 'turtle', 'pause', 'stop', 'mode-title', 'mode-copy', 'flight-status',
@@ -167,7 +168,9 @@ $('camera-p2').onchange = () => {
 };
 
 function syncTabs() {
-  document.body.toggleAttribute('data-solo-brush', Boolean(stateNow()?.soloBrush));
+  const state = stateNow();
+  document.body.toggleAttribute('data-solo-brush', Boolean(state?.soloBrush));
+  document.body.toggleAttribute('data-duel-brush', Boolean(state?.duelBrush));
   for (const node of document.querySelectorAll('[data-mode]')) {
     node.setAttribute('aria-pressed', String(node.dataset.mode === mode));
   }
@@ -190,6 +193,7 @@ function openMode(value) {
   const settings = {
     height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds,
     brushSeconds: mode === 'brush' ? options.soloBrushSeconds : options.brushSeconds,
+    duelBrush: options.duelBrush,
   };
   local = gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
     pilotRole: options.pilotRole, matchKind: options.matchKind, controls, course, settings, difficulty: options.difficulty,
@@ -262,7 +266,7 @@ function events(state, own, now) {
       case 'goal': {
         audio.sound('goal', event.id);
         if (mode === 'lan' && $('replay-dialog').open) renderGoals();
-        if (state.soloBrush) break;
+        if (state.brushSeconds) break;
         showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '進球！' +
           (event.score && mode !== 'training' ? '　' + event.score.join(' : ') : ''), now);
         break;
@@ -280,7 +284,7 @@ function events(state, own, now) {
       case 'setEnd': audio.sound('setEnd', event.id); showToast('本局由' + (state.teamNames ?? TEAM_NAMES)[event.team] + '獲勝', now); break;
       case 'finished': {
         audio.sound('finished', event.id);
-        if (!state.soloBrush) showToast(event.team === null ? '比賽平手' :
+        if (!state.brushSeconds) showToast(event.team === null ? '比賽平手' :
           (state.teamNames ?? TEAM_NAMES)[event.team] + '贏得比賽', now, 8000);
         if (mode === 'lan') lan.requestTrace();
         break;
@@ -299,7 +303,8 @@ function titleForState(state) {
     if (state.soloBrush) return '挑戰完成 · ' + state.score[0] + ' 分';
     const winner = state.wins[0] > state.wins[1] ? 0 : 1;
     if (state.brushSeconds) {
-      const result = state.score[0] === state.score[1] ? '平手' : (state.teamNames ?? TEAM_NAMES)[winner] + '獲勝';
+      const names = state.duelBrush ? pilotNames : state.teamNames ?? TEAM_NAMES;
+      const result = state.score[0] === state.score[1] ? '平手' : names[winner] + ' 獲勝';
       return result + '　' + state.score.join(' : ');
     }
     return (state.teamNames ?? TEAM_NAMES)[winner] + '獲勝　' + state.wins.join(' : ');
@@ -315,7 +320,7 @@ function updateHud(now) {
   const player = state.drones.find(drone => drone.id === own);
   const training = mode === 'training' ? local.training : null;
   const soloBrush = state.soloBrush;
-  const teamNames = state.teamNames ?? TEAM_NAMES;
+  const teamNames = state.duelBrush ? pilotNames : state.teamNames ?? TEAM_NAMES;
   setText(ui['red-team'], soloBrush ? '進球' : teamNames[0]);
   setText(ui['blue-team'], teamNames[1]);
   setText(ui['red-score'], String(state.score[0]).padStart(2, '0'));
@@ -341,7 +346,8 @@ function updateHud(now) {
   }
   const role = player ? (player.team ? '◆ ' : '▲ ') + teamNames[player.team] + ' · ' + ROLE_NAMES[player.role] : '觀戰席';
   const split = isShared() && !replay.active;
-  setText(ui['role-tag'], (split ? '玩家 1 · ' : '') + role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
+  setText(ui['role-tag'], state.duelBrush ? pilotNames[0] + ' · ' + (state.blocked[0] ? '回己方半場' : '得分手') :
+    (split ? '玩家 1 · ' : '') + role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
   ui['role-tag'].hidden = Boolean(training);
   ui['role-tag'].style.color = player?.team === 1 ? 'var(--blue)' : '';
   setText(ui.altitude, (player?.p.y ?? 0).toFixed(2));
@@ -351,9 +357,10 @@ function updateHud(now) {
   for (const id of ['camera-p2-panel', 'role-p2', 'telemetry-p2']) $(id).hidden = !split;
   $('shared-hud').hidden = !partner;
   if (partner) {
-    setText($('shared-status'), '玩家 2 · ' + TEAM_NAMES[partner.team] + ' ' + ROLE_NAMES[partner.role] +
+    setText($('shared-status'), '玩家 2 · ' + (state.duelBrush ? '得分手' : TEAM_NAMES[partner.team] + ' ' + ROLE_NAMES[partner.role]) +
       ' · 高度 ' + partner.p.y.toFixed(2) + ' m');
-    setText($('role-p2'), '玩家 2 · ' + TEAM_NAMES[partner.team] + ' · ' + ROLE_NAMES[partner.role]);
+    setText($('role-p2'), state.duelBrush ? pilotNames[1] + ' · ' + (state.blocked[1] ? '回己方半場' : '得分手') :
+      '玩家 2 · ' + TEAM_NAMES[partner.team] + ' · ' + ROLE_NAMES[partner.role]);
     $('role-p2').style.color = partner.team === 1 ? 'var(--blue)' : '';
     setText($('altitude-p2'), partner.p.y.toFixed(2));
     setText($('speed-p2'), Math.hypot(...Object.values(partner.v)).toFixed(2));
@@ -362,7 +369,7 @@ function updateHud(now) {
     setText($('turtle-p2'), '玩家 2 翻正（' + humanKey(controls.keysP2[9]) + '）');
     setText($('stop-p2'), '玩家 2 停槳（' + humanKey(controls.keysP2[10]) + '）');
     $('arm-p2').disabled = !partner.active || partner.flipped || Boolean(partner.recovering) ||
-      ['break', 'finished'].includes(state.phase) || replay.active;
+      ['break', 'finished'].includes(state.phase) || state.duelBrush && state.phase === 'countdown' || replay.active;
     $('turtle-p2').disabled = !partner.active || !partner.flipped || replay.active;
     $('stop-p2').disabled = !partner.active || !partner.armed;
     const controllers = [0, 1].map(slot => {
@@ -386,7 +393,7 @@ function updateHud(now) {
   setText(ui['flight-status'], flightStatus);
   ui.arm.firstChild.nodeValue = player?.armed ? '鎖定馬達 ' : '解鎖馬達 ';
   ui.arm.disabled = !player?.active || player.flipped || Boolean(player.recovering) || tipping || finishedTraining ||
-    ['inspection', 'break', 'finished'].includes(state.phase) || soloBrush && state.phase === 'countdown' || replay.active;
+    ['inspection', 'break', 'finished'].includes(state.phase) || state.brushSeconds && state.phase === 'countdown' || replay.active;
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || replay.active;
   ui.stop.disabled = !player?.active || !player.armed || finishedTraining || replay.active;
   ui.reset.disabled = mode === 'lan' || replay.active;
@@ -487,9 +494,11 @@ function renderMode() {
       [i + 1, (i < 10 ? '雛鳥' : i < 20 ? '麻雀' : '隼鷹') + ' ' + (i + 1) + '｜' + level.title]),
       selectedLevel, chosen => startLevel(Number(chosen)), 'level');
     selectorSlot.append(selector);
-  } else if (stateNow()?.soloBrush) {
-    setText(ui['mode-title'], '單人刷分賽');
-    setText(ui['mode-copy'], '全機正面穿過球門得 1 分。得分後回到起飛側，再挑戰下一球。');
+  } else if (stateNow()?.brushSeconds) {
+    const duel = stateNow().duelBrush;
+    setText(ui['mode-title'], duel ? '雙人刷分賽' : '單人刷分賽');
+    setText(ui['mode-copy'], duel ? '各自穿門和回場，時間到比較進球數。' :
+      '全機正面穿過球門得 1 分。得分後回到起飛側，再挑戰下一球。');
     extra.append(mode === 'lan' ? button('開啟房間', () => openDialog('lan-dialog')) :
       button('更改計時', () => openDialog(mode === 'brush' ? 'brush-dialog' : 'match-start-dialog')));
   } else if (mode === 'match' || mode === 'lan') {
@@ -592,7 +601,7 @@ function openDialog(id) {
     form.elements.namedItem('match-kind').value = Object.hasOwn(matchNames, options.matchKind) ? options.matchKind : 'solo';
     const round = form.elements.namedItem('round-seconds');
     round.value = options.profileId === 'fai-f9ab-2026' ? '180' : String(options.setSeconds);
-    $('match-format').value = String(options.brushSeconds);
+    $('match-format').value = (options.duelBrush && options.brushSeconds ? 'duel-' : '') + options.brushSeconds;
     updateMatchHelp();
   }
   if (id === 'settings-dialog') {
@@ -631,10 +640,14 @@ document.addEventListener('click', event => {
   if (node.hasAttribute('data-close')) node.closest('dialog')?.close();
 });
 function updateMatchHelp() {
-  const brush = Number($('match-format').value) > 0;
+  const format = $('match-format').value;
+  const brush = format !== '0';
   $('shared-help').hidden = brush || $('match-start-form').elements.namedItem('match-kind').value === 'solo';
   for (const fieldset of $('match-start-form').querySelectorAll('.match-roles')) fieldset.hidden = brush;
   $('brush-help').hidden = !brush;
+  setText($('brush-help'), format.startsWith('duel-') ?
+    '分割畫面，各飛一台得分手。時間到比較總進球數，同分為平手。' :
+    '一台得分手、一座球門。得分後回到己方半場，再挑戰下一球。');
   $('match-round').disabled = brush || options.profileId === 'fai-f9ab-2026';
   $('match-round').closest('label').hidden = brush;
 }
@@ -653,7 +666,9 @@ $('match-start-form').onsubmit = event => {
   const data = new FormData(event.currentTarget);
   options.pilotRole = data.get('pilot-role');
   options.matchKind = data.get('match-kind');
-  options.brushSeconds = Number(data.get('brush-seconds'));
+  const format = String(data.get('brush-seconds') ?? '0');
+  options.duelBrush = format.startsWith('duel-');
+  options.brushSeconds = Number(format.replace('duel-', ''));
   if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
   saveOptions();
   $('match-start-dialog').close();

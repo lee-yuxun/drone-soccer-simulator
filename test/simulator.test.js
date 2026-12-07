@@ -484,3 +484,50 @@ test('solo score attack requires a return to the starting half between straight 
     assert.deepEqual(game.sets, [[2, 0]]);
   }
 });
+
+test('same-device score attack separates scoring and return locks and announces the higher score', () => {
+  const game = gameCreate({ mode: 'match', settings: { brushSeconds: 60, duelBrush: true } });
+  const [first, second] = game.drones;
+  const [red, blue] = game.goals;
+  assert.deepEqual(game.drones.map(drone => [drone.id, drone.role, drone.ai]),
+    [['pilot', 'striker', false], ['pilot-2', 'striker', false]]);
+  assert.equal(first.p.x, -second.p.x);
+  run(game, 3);
+  assert.equal(game.remaining, 60);
+
+  seed(first, 0, 1, 0);
+  seed(second, 0, 1, 0);
+  tickGame(game);
+  assert.equal(first.collisions + second.collisions, 0);
+
+  const crossBoth = () => {
+    seed(first, blue.x - .28, blue.y, blue.z);
+    seed(second, red.x + .28, red.y, red.z, -1);
+    run(game, .42);
+  };
+  crossBoth();
+  assert.deepEqual(game.score, [1, 1]);
+  assert.deepEqual(game.blocked, [true, true]);
+
+  seed(first, -.4, 1, 0, -1);
+  run(game, .12);
+  assert.deepEqual(game.blocked, [false, true]);
+  crossBoth();
+  assert.deepEqual(game.score, [2, 1]);
+  run(game, game.remaining + STEP);
+  assert.equal(game.phase, 'finished');
+  assert.deepEqual(game.sets, [[2, 1]]);
+  assert.equal(game.events.at(-1).team, 0);
+});
+
+test('two-minute same-device score attack records a draw without overtime', () => {
+  const game = gameCreate({ mode: 'match', settings: { brushSeconds: 120, duelBrush: true } });
+  run(game, 3);
+  assert.equal(game.remaining, 120);
+  run(game, 119);
+  assert.equal(game.phase, 'playing');
+  run(game, 1);
+  assert.equal(game.phase, 'finished');
+  assert.equal(game.events.at(-1).type, 'finished');
+  assert.equal(game.events.at(-1).team, null);
+});

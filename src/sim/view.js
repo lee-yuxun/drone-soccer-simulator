@@ -186,6 +186,7 @@ export function createView(container) {
 
   let arena;
   let fieldId;
+  let visibleGoals = [];
   let routeId;
   let physicalField;
   let replay = false;
@@ -204,11 +205,13 @@ export function createView(container) {
     addFilteredNet(arena, dims);
     const red = arena.getObjectByName('Red goal');
     const blue = arena.getObjectByName('Blue goal');
+    visibleGoals = [];
     for (const target of state.goals) {
       const template = target.direction < 0 ? red : blue;
       const goal = template.clone();
       goal.position.set(target.x, target.y, target.z);
       arena.add(goal);
+      visibleGoals.push({ direction: target.direction, mesh: goal });
     }
     // Keep source meshes owned by the arena for disposal.
     red.visible = false;
@@ -280,10 +283,10 @@ export function createView(container) {
     }
   }
 
-  function setVisibility(drones, own, lens) {
+  function setVisibility(drones, own, lens, isolated) {
     for (const drone of drones) {
       const model = droneMeshes.get(drone.id);
-      const visible = drone.active && !(lens === 'fpv' && own === drone.id && !replay);
+      const visible = drone.active && (!isolated || own === drone.id) && !(lens === 'fpv' && own === drone.id && !replay);
       model.wrapper.visible = visible;
       model.marker.visible = visible && (drone.role === 'striker' || drone.id === own);
     }
@@ -348,19 +351,19 @@ export function createView(container) {
         const pose = chasePose(point, yaw, state.field);
         position = pose.eye;
         look.copy(pose.target);
-        if (state.soloBrush) {
-          const goal = state.goals[0];
+        const brushGoal = state.brushSeconds && state.goals.find(goal => goal.direction === (player.team ? -1 : 1));
+        if (brushGoal) {
           const distance = Math.hypot(point.x - position.x, point.z - position.z);
-          const goalAhead = (goal.x - position.x) * c + (goal.z - position.z) * s;
+          const goalAhead = (brushGoal.x - position.x) * c + (brushGoal.z - position.z) * s;
           const droneAngle = Math.atan2(point.y - position.y, distance);
-          const lookAngle = goalAhead > .4 ? (droneAngle + Math.atan2(goal.y - position.y, goalAhead)) / 2 : droneAngle * .65;
+          const lookAngle = goalAhead > .4 ? (droneAngle + Math.atan2(brushGoal.y - position.y, goalAhead)) / 2 : droneAngle * .65;
           look.set(point.x + c * .85, position.y + Math.tan(lookAngle) * (distance + .85), point.z + s * .85);
         }
       }
     } else if (state.field.length > 8) {
       position.z *= 1.11;
     }
-    if (shakeEnabled && !replay && collisionShift > 0 && lens !== 'top') {
+    if (shakeEnabled && !state.duelBrush && !replay && collisionShift > 0 && lens !== 'top') {
       const offset = Math.sin(state.time * 95) * collisionShift * .02;
       if (lens === 'follow') position.y += offset;
       else position.x += offset;
@@ -411,7 +414,7 @@ export function createView(container) {
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        const fov = state.soloBrush && lens === 'follow' ? 74 : 44;
+        const fov = state.brushSeconds && lens === 'follow' ? 74 : 44;
         if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
           paneCamera.fov = fov;
@@ -419,7 +422,9 @@ export function createView(container) {
         }
         renderer.setViewport(...bounds);
         if (partner) renderer.setScissor(...bounds);
-        setVisibility(state.drones, actor, lens);
+        const isolated = state.duelBrush && Boolean(partner);
+        setVisibility(state.drones, actor, lens, isolated);
+        for (const { direction, mesh } of visibleGoals) mesh.visible = !isolated || direction === (index ? -1 : 1);
         cameraStep(state, actor, dt, lens, paneCamera, index ? secondTarget : orbit.target, index === 0);
         renderer.render(world, paneCamera);
       }

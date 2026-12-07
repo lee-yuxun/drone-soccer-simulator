@@ -220,6 +220,8 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 [data-solo-brush] :is(.statbar .team.blue, .team-symbol, #role-tag, #event-toast, .telemetry div:not(:first-child)) { display: none; }
 #brush-status { grid-column: 1 / -1; margin: 0 0 9px; text-align: center; color: var(--muted); font-size: .85rem; }
 [data-solo-brush] .telemetry div:first-child { border-right: 0; min-width: 56px; }
+[data-duel-brush] :is(.team-symbol, #event-toast, .telemetry div:not(:first-child)) { display: none; }
+[data-duel-brush] .telemetry div:first-child { border-right: 0; min-width: 56px; }
 @media(max-width:690px){
   .modes { gap: 5px; }
   .modes button { font-size: .84rem; padding-inline: 6px; }
