@@ -10,7 +10,7 @@ import { makeReplay, saveTrace, savedTrace } from './replay.js';
 import { mountRulesLesson } from './rules-lesson.js';
 import { createOnlineMotion } from './online-motion.js';
 import { startAccess } from './access-ui.js';
-import { advanceQuickExperience, newQuickExperience, quickPhases, quickRemaining } from './quick-experience.js';
+import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, quickCues, quickPhases, quickRemaining } from './quick-experience.js';
 
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
@@ -221,8 +221,7 @@ function openMode(value) {
 function isShared() { return mode === 'match' && local?.matchKind !== 'solo'; }
 
 function makeQuickPhase() {
-  return gameCreate({ mode: 'training', drill: quickPhases[quickRun.phase].level,
-    controls: { ...controls, stabilize: true }, course: { ...courseDefaults, timeScale: 1 }, difficulty: 'easy' });
+  return createQuickGame(quickRun.phase, controls);
 }
 
 function startQuick() {
@@ -232,25 +231,41 @@ function startQuick() {
   $('stage').focus({ preventScroll: true });
 }
 
-function advanceQuick(outcome) {
-  if (!advanceQuickExperience(quickRun, Date.now(), outcome)) return;
+function advanceQuick() {
+  if (quickRun.finished) return;
+  const training = local.training;
+  if (training?.result && training.stage === training.level.stages.length) {
+    quickRun.practicePassed = true;
+    local.training = null;
+  }
+  const now = Date.now();
+  if (now < quickRun.startedAt + quickPhases[quickRun.phase].endsAt) return;
+  const result = local.match ? [...local.score] : quickRun.practicePassed;
+  if (!advanceQuickExperience(quickRun, now, result)) return;
   toastUntil = 0;
   ui['event-toast'].hidden = true;
   if (quickRun.finished) {
     local.phase = 'finished';
     for (const drone of local.drones) drone.armed = false;
-    const outcomes = { passed: '完成', skipped: '已跳過', timeout: '時間到' };
-    setText($('quick-result-title'), quickRun.outcomes.every(value => value === 'passed') ? '完成快速體驗' : '體驗結束');
-    $('quick-outcomes').replaceChildren(...quickPhases.map(({ title }, index) =>
-      make('li', title + ' · ' + outcomes[quickRun.outcomes[index]])));
+    const practiced = quickRun.outcomes.slice(0, 4).filter(value => value === true).length;
+    const [, , , , matchScore, brushScore] = quickRun.outcomes;
+    const matchResult = !matchScore ? '未進行' : matchScore[0] === matchScore[1] ? '平手' :
+      matchScore[0] > matchScore[1] ? '紅隊獲勝' : '藍隊獲勝';
+    $('quick-outcomes').replaceChildren(
+      make('li', '操控練習 · 完成 ' + practiced + '／4 項'),
+      make('li', 'AI 對戰 · ' + (matchScore ? matchScore.join(' : ') + ' · ' : '') + matchResult),
+      make('li', '刷分賽 · ' + (brushScore ? brushScore[0] + ' 分' : '未進行')),
+    );
+    $('pause-dialog').close();
     $('quick-result').hidden = false;
     if (!document.querySelector('dialog[open]')) $('quick-result-title').focus({ preventScroll: true });
   } else {
     local = makeQuickPhase();
     local.paused = $('pause-dialog').open;
     accumulator = 0;
+    persisted = 0;
+    if (local.match) audio.sound('start', local.id);
     changeCamera(initialCamera);
-    if (document.activeElement === $('quick-skip')) $('stage').focus({ preventScroll: true });
   }
   input.clear();
   updateHud(performance.now());
@@ -261,6 +276,13 @@ function restartCurrent() {
   if (mode === 'quick') {
     advanceQuick();
     if (quickRun.finished) return;
+    const fresh = makeQuickPhase();
+    local.drones[0] = fresh.drones[0];
+    if (local.training) local.training = fresh.training;
+    input.clear();
+    $('stage').focus({ preventScroll: true });
+    updateHud(performance.now());
+    return;
   }
   openMode(mode);
 }
@@ -382,10 +404,10 @@ function updateHud(now) {
   const quick = mode === 'quick';
   setText(ui['time-label'], quick ? '體驗剩餘' : timerLabel);
   setText(ui.clock, clock(quick ? Math.ceil(quickRemaining(quickRun, Date.now()) / 1000) : timerValue));
-  $('quick-guide').hidden = !quick || quickRun.finished;
+  $('quick-guide').hidden = $('quick-stick-demo').hidden = !quick || quickRun.finished;
   const brushStatus = $('brush-status');
-  brushStatus.hidden = !soloBrush;
-  if (soloBrush) {
+  brushStatus.hidden = quick || !soloBrush;
+  if (soloBrush && !quick) {
     setText(brushStatus, state.phase === 'finished' ? mode === 'lan' ? '返回房間可再挑戰' : '按重設再挑戰一次' :
       state.phase === 'countdown' ? '等待哨音' :
       !player ? '觀戰中' :
@@ -494,24 +516,40 @@ function updateHud(now) {
 
 function updateQuickGuide(controller) {
   const phase = quickPhases[quickRun.phase];
-  const step = Math.min(local.training.stage, phase.prompts.length - 1);
-  setText($('quick-phase-title'), phase.title + ' · ' + (quickRun.phase + 1) + '/' + quickPhases.length);
-  setText($('quick-prompt'), phase.prompts[step]);
+  const pilot = local.drones[0];
+  const threat = local.mode === 'match' && local.drones.some(drone => drone.team === 1 &&
+    drone.role === 'striker' && drone.active && drone.p.x < -.45 && drone.v.x < -.15);
+  const step = local.training ? Math.min(local.training.stage, phase.cues.length - 1) : quickRun.practicePassed ? 1 : 0;
+  let demo = phase.cues?.[step] ?? (local.blocked[0] ? quickCues.returnHome : threat ? quickCues.defend : quickCues.attack);
+  let holdPosition = false;
+  if (demo === quickCues.defend) {
+    const towardCenter = -Math.cos(pilot.yaw) * pilot.p.z;
+    holdPosition = Math.abs(towardCenter) < .12 && pilot.p.x < -.9;
+    demo = { ...demo, direction: towardCenter > 0 ? 'right' : 'left', key: towardCenter > 0 ? 7 : 6 };
+  }
+  const recovering = pilot.flipped || Boolean(pilot.recovering);
+  setText($('quick-phase-title'), local.match ? phase.title + ' · 1 分鐘' : '操控 ' + (quickRun.phase + 1) + '/4 · ' + phase.title);
+  setText($('quick-prompt'), pilot.flipped ? '已翻覆。等無人機落地後按「翻正」，再解鎖馬達。' :
+    pilot.recovering ? '正在翻正，機體恢復直立後再解鎖。' :
+    !pilot.armed && (local.match || quickRun.phase > 0) ? '按「解鎖馬達」後，照下方示範操作。' :
+    holdPosition ? '搖桿回中，留在紅門前的防守位置。' :
+    quickRun.practicePassed ? '已完成，可繼續練習，時間到會自動切換。' : demo.text);
   const touch = touchPreference && (touchDevice.matches || navigator.maxTouchPoints > 0);
-  const modeOne = controls.stickMode === 1;
-  const [up, down, leftYaw, rightYaw, forward, back, left, right] = controls.keys.map(humanKey);
-  const hints = quickRun.phase === 0 ? [
-    ['Space 解鎖 · ' + up + '／' + down + ' 升降', '解鎖後，上下推油門桿', '點解鎖，再上下拖動' + (modeOne ? '右' : '左') + '搖桿'],
-    [forward + '／' + back + ' 前後', '前後推俯仰桿', '上下拖動' + (modeOne ? '左' : '右') + '搖桿'],
-    [left + '／' + right + ' 左右平移', '左右推滾轉桿', '左右拖動右搖桿'],
-    [leftYaw + '／' + rightYaw + ' 轉向', '左右推偏航桿', '左右拖動左搖桿'],
-  ][step] : quickRun.phase === 1 ? [
-    forward + '／' + back + ' 前後 · ' + up + '／' + down + ' 升降',
-    '用俯仰桿控制前後，用油門桿控制高度',
-    '上下拖動' + (modeOne ? '左桿前後、右桿升降' : '右桿前後、左桿升降'),
-  ] : [left + '／' + right + ' 左右平移', '左右推滾轉桿', '左右拖動右搖桿'];
-  setText($('quick-input-help'), hints[controller.profile ? 1 : touch ? 2 : 0]);
-  setText($('quick-skip'), quickRun.phase === quickPhases.length - 1 ? '結束體驗' : '下一項');
+  const side = cueStick(demo.axis, controls.stickMode);
+  const direction = { up: '上', down: '下', left: '左', right: '右' }[demo.direction];
+  const stick = side === 'left' ? '左搖桿' : '右搖桿';
+  const instruction = stick + '向' + direction + '輕推，再回中央';
+  setText($('quick-input-help'), recovering || holdPosition ? '' : controller.profile || touch ? 'Mode ' + controls.stickMode :
+    (pilot.armed ? '' : 'Space 解鎖 · ') + '按 ' + humanKey(controls.keys[demo.key]) + '，到位前放開');
+  setText($('quick-stick-instruction'), recovering || holdPosition ? '雙桿回中央' : instruction);
+  for (const slot of ['left', 'right']) {
+    const node = $('quick-stick-' + slot);
+    const motion = !recovering && !holdPosition && slot === side ? demo.direction : '';
+    if (node.dataset.motion !== motion) node.dataset.motion = motion;
+  }
+  const score = $('quick-score');
+  score.hidden = !local.match;
+  if (local.match) setText(score, local.soloBrush ? '進球 ' + local.score[0] : '紅 ' + local.score[0] + ' · 藍 ' + local.score[1]);
 }
 
 function optionMenu(label, values, selected, run, id) {
@@ -559,7 +597,7 @@ function renderMode() {
   result.hidden = true;
   if (mode === 'quick') {
     setText(ui['mode-title'], '快速體驗');
-    setText(ui['mode-copy'], '依序練習操控、進攻和防守。暫停或重設飛機時，體驗仍繼續計時。');
+    setText(ui['mode-copy'], '先練操控 2 分鐘，再進行 AI 對戰與單人刷分，各 1 分鐘。暫停或重設飛機時仍然計時。');
   } else if (mode === 'training') {
     const training = local.training;
     setText(ui['mode-title'], training.level.title);
@@ -751,7 +789,6 @@ $('brush-form').onsubmit = event => {
 };
 $('quick-start').onclick = startQuick;
 $('quick-retry').onclick = startQuick;
-$('quick-skip').onclick = () => advanceQuick('skipped');
 $('quick-exit').onclick = () => openMode('free');
 $('match-start-form').onchange = updateMatchHelp;
 $('match-start-form').onsubmit = event => {
@@ -1105,10 +1142,7 @@ function frame(now) {
   const anyDialog = Boolean(document.querySelector('dialog[open]'));
   const blocked = anyDialog || replay.active;
   const viewingRules = $('rules-dialog').open;
-  if (mode === 'quick') {
-    const run = local.training;
-    advanceQuick(run.result && run.stage === run.level.stages.length ? 'passed' : undefined);
-  }
+  if (mode === 'quick') advanceQuick();
   const values = input.poll(blocked);
   const partner = input.secondaryInput(blocked);
   if (mode === 'lan') lan.tick(now, values);

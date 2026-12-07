@@ -50,7 +50,7 @@
         <p id="quick-prompt"></p>
         <p id="quick-input-help"></p>
       </div>
-      <button type="button" id="quick-skip">下一項</button>
+      <p id="quick-score" hidden></p>
     </section>
     <div class="viewport">
       <div id="stage" tabindex="-1"></div>
@@ -104,6 +104,13 @@
         </div>
       </section>
     </div>
+    <figure id="quick-stick-demo" aria-labelledby="quick-stick-title" hidden>
+      <figcaption><strong id="quick-stick-title">搖桿示範</strong><span id="quick-stick-instruction"></span></figcaption>
+      <div class="quick-sticks" aria-hidden="true">
+        <div><div class="quick-stick" id="quick-stick-left"><i></i></div><span>左搖桿</span></div>
+        <div><div class="quick-stick" id="quick-stick-right"><i></i></div><span>右搖桿</span></div>
+      </div>
+    </figure>
     <div class="actionbar">
       <button type="button" class="primary" id="arm">解鎖馬達 <kbd>Space</kbd></button>
       <button type="button" id="reset">重設 <kbd>Z</kbd></button>
@@ -145,7 +152,7 @@
 
 <dialog id="quick-dialog" aria-labelledby="quick-title">
   <div class="dialog-head"><h2 id="quick-title">快速體驗</h2><button type="button" data-close>取消</button></div>
-  <p>依序練習操控、進攻得分與防守攔截。體驗從開始計時，每次最多 4 分鐘。</p>
+  <p>前 2 分鐘跟著搖桿示範練習飛行，後 2 分鐘依序進行 AI 對戰和單人刷分賽。每次體驗固定 4 分鐘。</p>
   <button type="button" class="primary" id="quick-start">開始 4 分鐘體驗</button>
 </dialog>
 <dialog id="brush-dialog" aria-labelledby="brush-title">
