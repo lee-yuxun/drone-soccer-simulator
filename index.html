@@ -139,30 +139,29 @@
   </form>
 </dialog>
 <dialog id="match-start-dialog" aria-labelledby="match-start-title">
-  <div class="dialog-head"><h2 id="match-start-title">選擇對戰方式</h2><button type="button" data-close>取消</button></div>
+  <div class="dialog-head"><h2 id="match-start-title">對戰</h2><button type="button" data-close>取消</button></div>
   <form id="match-start-form">
     <label class="match-duration">賽制 <select id="match-format" name="brush-seconds"><option value="0">標準對戰</option><option value="60">單人刷分 · 1 分鐘</option><option value="120">單人刷分 · 2 分鐘</option><option value="duel-60">雙人刷分 · 1 分鐘</option><option value="duel-120">雙人刷分 · 2 分鐘</option></select></label>
-    <p id="brush-help" hidden></p>
-    <fieldset class="match-roles">
-      <legend>玩法</legend>
-      <label><input type="radio" name="match-kind" value="solo" checked><span><strong>單人練習賽</strong><small>你和 AI 隊友一起對抗藍隊。</small></span></label>
-      <label><input type="radio" name="match-kind" value="versus"><span><strong>同機雙人對抗</strong><small>玩家 1 和玩家 2 分屬兩隊，AI 補上空位。</small></span></label>
-      <label><input type="radio" name="match-kind" value="coop"><span><strong>同機雙人合作</strong><small>兩人各操控一台紅隊無人機，一起對抗 AI。</small></span></label>
+    <p id="brush-help" class="match-note" hidden></p>
+    <fieldset id="match-play" class="match-roles">
+      <legend id="match-team-size">3 對 3</legend>
+      <label><input type="radio" name="match-kind" value="solo" checked><span><strong>單機單人對戰</strong><small>一人飛行，AI 補上兩隊空位。</small></span></label>
+      <label><input type="radio" name="match-kind" value="versus"><span><strong>單機雙人對戰</strong><small>分割畫面，兩人分屬紅藍隊。</small></span></label>
+      <label><input type="radio" name="match-kind" value="coop"><span><strong>單機雙人合作</strong><small>分割畫面，同隊對抗 AI。</small></span></label>
     </fieldset>
-    <p id="shared-help" hidden>兩位玩家各有自己的飛行視角。可接兩支手把或 ELRS 遙控器，也可共用一把鍵盤。</p>
-    <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘快打</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
-    <fieldset class="match-roles">
-      <legend>玩家 1 的紅隊角色</legend>
-      <label>
-        <input type="radio" name="pilot-role" value="striker" checked>
-        <span><strong>得分手</strong><small>操控紅隊唯一能穿門得分的無人機。</small></span>
-      </label>
-      <label>
-        <input type="radio" name="pilot-role" value="defender">
-        <span><strong>防守</strong><small>攔截對方得分手，由 AI 隊友負責進攻。</small></span>
-      </label>
-    </fieldset>
-    <div class="button-row"><button type="submit" class="primary">開始比賽</button></div>
+    <details id="match-advanced">
+      <summary><span>進階設定</span><small id="match-settings-summary"></small></summary>
+      <div class="match-config">
+        <label class="match-duration">場地規格 <select name="profile" id="match-profile"><option value="course-3v3">3 對 3</option><option value="course-5v5">5 對 5</option><option value="fai-f9ab-2026">3 對 3 · 手動規則</option></select></label>
+        <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
+        <fieldset class="brush-duration">
+          <legend>玩家 1 的角色</legend>
+          <label><input type="radio" name="pilot-role" value="striker" checked><span>得分手</span></label>
+          <label><input type="radio" name="pilot-role" value="defender"><span>防守</span></label>
+        </fieldset>
+      </div>
+    </details>
+    <div class="match-footer"><button type="submit" class="primary">開始比賽</button></div>
   </form>
 </dialog>
 

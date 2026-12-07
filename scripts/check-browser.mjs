@@ -133,11 +133,15 @@ try {
   await click('#settings-dialog [data-close]');
   await click('[data-mode=match]');
   await waitUntil("document.querySelector('#match-start-dialog').open", 'Role picker did not open');
+  assert.equal(await evaluate("document.querySelector('#match-team-size').textContent"), '3 對 3');
+  assert.equal(await evaluate("document.querySelector('#match-advanced').open"), false);
   await click('#match-start-form input[value=solo]');
+  await click('#match-advanced summary');
   await click('#match-start-form input[value=striker]');
   await click('#match-start-form button[type=submit]');
   await waitUntil("document.querySelector('#role-tag').textContent.includes('得分手')", 'Striker role did not start');
   await click('[data-mode=match]');
+  await click('#match-advanced summary');
   await click('#match-start-form input[value=defender]');
   await click('#match-start-form button[type=submit]');
   await waitUntil("document.querySelector('#role-tag').textContent.includes('防守') && document.querySelector('#camera').value === 'follow'",
@@ -156,6 +160,7 @@ try {
   await waitUntil("document.querySelector('#camera').value === 'follow'", 'Rear follow view should resume after replay');
   await click('[data-mode=match]');
   await click('#match-start-form input[value=versus]');
+  await click('#match-advanced summary');
   await select('match-round', '60');
   await click('#match-start-form button[type=submit]');
   await waitUntil("document.getElementById('shared-status').textContent.includes('藍隊') && " +

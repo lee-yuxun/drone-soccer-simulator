@@ -18,7 +18,7 @@ const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'sol
   ...read('match-options', {}) };
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
-const matchNames = { solo: '單人練習賽', versus: '同機雙人對抗', coop: '同機雙人合作' };
+const matchNames = { solo: '單機單人對戰', versus: '單機雙人對戰', coop: '單機雙人合作' };
 const matchFormats = [[0, '標準對戰'], [60, '刷分賽 · 1 分鐘'], [120, '刷分賽 · 2 分鐘']];
 const pilotNames = ['玩家 1', '玩家 2'];
 const ui = {};
@@ -495,17 +495,20 @@ function renderMode() {
       selectedLevel, chosen => startLevel(Number(chosen)), 'level');
     selectorSlot.append(selector);
   } else if (stateNow()?.brushSeconds) {
-    const duel = stateNow().duelBrush;
+    const state = stateNow();
+    const duel = state.duelBrush;
     setText(ui['mode-title'], duel ? '雙人刷分賽' : '單人刷分賽');
     setText(ui['mode-copy'], duel ? '各自穿門和回場，時間到比較進球數。' :
       '全機正面穿過球門得 1 分。得分後回到起飛側，再挑戰下一球。');
+    const format = (duel ? 'duel-' : '') + state.brushSeconds;
     extra.append(mode === 'lan' ? button('開啟房間', () => openDialog('lan-dialog')) :
-      button('更改計時', () => openDialog(mode === 'brush' ? 'brush-dialog' : 'match-start-dialog')));
+      button('更改計時', () => openDialog(mode === 'brush' ? 'brush-dialog' : 'match-start-dialog', format)));
   } else if (mode === 'match' || mode === 'lan') {
     const state = stateNow();
-    setText(ui['mode-title'], state.brushSeconds ? '刷分賽' : mode === 'lan' ? '聯機比賽' : matchNames[local.matchKind]);
+    setText(ui['mode-title'], state.brushSeconds ? '刷分賽' : mode === 'lan' ? '聯機比賽' :
+      local.teamSize + ' 對 ' + local.teamSize + ' · ' + matchNames[local.matchKind]);
     setText(ui['mode-copy'], (profiles[state.profileId]?.name ?? '') + (state.brushSeconds ? ' · 限時單局，以進球數決定勝負。' : ' · 先贏兩局。') +
-      (mode === 'match' ? isShared() ? ' 玩家 2 使用 I／K 升降、J／L 偏航、U／O 前後、Y／P 左右，M 解鎖。' : ' AI 訓練輔助。' : ' 由房主伺服器同步。'));
+      (mode === 'match' ? isShared() ? ' 兩位玩家各有自己的飛行視角。' : ' AI 訓練輔助。' : ' 由房主伺服器同步。'));
     timing.sets = make('p');
     timing.penalties = make('p');
     timing.analysis = button('檢視進球軌跡', () => openDialog('replay-dialog'));
@@ -590,7 +593,7 @@ function table(host, header, rows, owned = false) {
   }));
 }
 
-function openDialog(id) {
+function openDialog(id, matchFormat = '0') {
   input.clear();
   const popup = $(id);
   if (id === 'pause-dialog' && mode !== 'lan') local.paused = true;
@@ -599,9 +602,10 @@ function openDialog(id) {
     const form = $('match-start-form');
     form.elements.namedItem('pilot-role').value = options.pilotRole === 'defender' ? 'defender' : 'striker';
     form.elements.namedItem('match-kind').value = Object.hasOwn(matchNames, options.matchKind) ? options.matchKind : 'solo';
-    const round = form.elements.namedItem('round-seconds');
-    round.value = options.profileId === 'fai-f9ab-2026' ? '180' : String(options.setSeconds);
-    $('match-format').value = (options.duelBrush && options.brushSeconds ? 'duel-' : '') + options.brushSeconds;
+    $('match-profile').value = Object.hasOwn(profiles, options.profileId) ? options.profileId : 'course-3v3';
+    $('match-round').value = String(options.setSeconds);
+    $('match-advanced').open = false;
+    $('match-format').value = matchFormat;
     updateMatchHelp();
   }
   if (id === 'settings-dialog') {
@@ -642,14 +646,21 @@ document.addEventListener('click', event => {
 function updateMatchHelp() {
   const format = $('match-format').value;
   const brush = format !== '0';
-  $('shared-help').hidden = brush || $('match-start-form').elements.namedItem('match-kind').value === 'solo';
-  for (const fieldset of $('match-start-form').querySelectorAll('.match-roles')) fieldset.hidden = brush;
+  const profile = profiles[$('match-profile').value] ?? profiles['course-3v3'];
+  const round = $('match-round');
+  const role = $('match-start-form').elements.namedItem('pilot-role').value;
+  $('match-play').hidden = brush;
+  $('match-advanced').hidden = brush;
   $('brush-help').hidden = !brush;
   setText($('brush-help'), format.startsWith('duel-') ?
     '分割畫面，各飛一台得分手。時間到比較總進球數，同分為平手。' :
     '一台得分手、一座球門。得分後回到己方半場，再挑戰下一球。');
-  $('match-round').disabled = brush || options.profileId === 'fai-f9ab-2026';
-  $('match-round').closest('label').hidden = brush;
+  round.disabled = brush || profile.manual;
+  round.closest('label').hidden = round.disabled;
+  setText($('match-team-size'), profile.teamSize + ' 對 ' + profile.teamSize);
+  setText($('match-settings-summary'), ROLE_NAMES[role] + ' · 每局 ' +
+    (profile.manual ? profile.setSeconds : Number(round.value)) / 60 + ' 分鐘');
+  setText($('match-start-form').querySelector('button[type=submit]'), brush ? '開始刷分' : '開始比賽');
 }
 $('brush-form').onsubmit = event => {
   event.preventDefault();
@@ -664,12 +675,16 @@ $('match-start-form').onchange = updateMatchHelp;
 $('match-start-form').onsubmit = event => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
-  options.pilotRole = data.get('pilot-role');
-  options.matchKind = data.get('match-kind');
   const format = String(data.get('brush-seconds') ?? '0');
   options.duelBrush = format.startsWith('duel-');
   options.brushSeconds = Number(format.replace('duel-', ''));
-  if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
+  if (!options.brushSeconds) {
+    options.pilotRole = data.get('pilot-role');
+    options.matchKind = data.get('match-kind');
+    const profile = data.get('profile');
+    options.profileId = Object.hasOwn(profiles, profile) ? profile : 'course-3v3';
+    if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
+  }
   saveOptions();
   $('match-start-dialog').close();
   $('flight-dialog').close();
