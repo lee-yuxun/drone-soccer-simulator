@@ -9,17 +9,17 @@ function run(game, seconds, input) {
   for (let tick = 0; tick < Math.round(seconds / STEP); tick++) tickGame(game, input);
 }
 
-test('quick experience uses fixed two-minute practice and one-minute competition windows', () => {
+test('quick experience allocates one minute to practice, two to AI and one to score attack', () => {
   const start = 10000;
   const session = newQuickExperience(start);
-  assert.deepEqual(quickPhases.map(phase => phase.endsAt), [30000, 60000, 90000, 120000, 180000, 240000]);
+  assert.deepEqual(quickPhases.map(phase => phase.endsAt), [15000, 30000, 45000, 60000, 180000, 240000]);
   assert.equal(quickRemaining(session, start), 240000);
   assert.equal(advanceQuickExperience(session, start + 10000, true), false);
   assert.equal(session.phase, 0);
-  assert.equal(advanceQuickExperience(session, start + 119999, true), true);
+  assert.equal(advanceQuickExperience(session, start + 59999, true), true);
   assert.equal(session.phase, 3);
   assert.deepEqual(session.outcomes.slice(0, 4), [true, null, null, null]);
-  assert.equal(advanceQuickExperience(session, start + 120000, true), true);
+  assert.equal(advanceQuickExperience(session, start + 60000, true), true);
   assert.equal(quickPhases[session.phase].mode, 'match');
   assert.equal(advanceQuickExperience(session, start + 179999, [2, 1]), false);
   assert.equal(advanceQuickExperience(session, start + 180000, [2, 1]), true);
@@ -46,7 +46,7 @@ test('quick flight starts aligned, supports keyboard practice and scores in both
     const [striker] = game.drones;
     assert.ok(striker.armed);
     assert.equal(striker.p.y, 2);
-    assert.equal(game.remaining, 60);
+    assert.equal(game.remaining, index === 4 ? 120 : 60);
     run(game, 2.05, { [striker.id]: { ...neutral(), pitch: 1 } });
     assert.equal(game.score[0], 1);
     assert.ok(game.blocked[0]);

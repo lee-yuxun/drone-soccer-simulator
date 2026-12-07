@@ -10,7 +10,7 @@ import { makeReplay, saveTrace, savedTrace } from './replay.js';
 import { mountRulesLesson } from './rules-lesson.js';
 import { createOnlineMotion } from './online-motion.js';
 import { startAccess } from './access-ui.js';
-import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, quickCues, quickPhases, quickRemaining } from './quick-experience.js';
+import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, quickCues, quickPhases, quickPhaseSeconds, quickRemaining } from './quick-experience.js';
 
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
@@ -528,7 +528,8 @@ function updateQuickGuide(controller) {
     demo = { ...demo, direction: towardCenter > 0 ? 'right' : 'left', key: towardCenter > 0 ? 7 : 6 };
   }
   const recovering = pilot.flipped || Boolean(pilot.recovering);
-  setText($('quick-phase-title'), local.match ? phase.title + ' · 1 分鐘' : '操控 ' + (quickRun.phase + 1) + '/4 · ' + phase.title);
+  setText($('quick-phase-title'), local.match ? phase.title + ' · ' + quickPhaseSeconds(quickRun.phase) / 60 + ' 分鐘' :
+    '操控 ' + (quickRun.phase + 1) + '/4 · ' + phase.title);
   setText($('quick-prompt'), pilot.flipped ? '已翻覆。等無人機落地後按「翻正」，再解鎖馬達。' :
     pilot.recovering ? '正在翻正，機體恢復直立後再解鎖。' :
     !pilot.armed && (local.match || quickRun.phase > 0) ? '按「解鎖馬達」後，照下方示範操作。' :
@@ -597,7 +598,7 @@ function renderMode() {
   result.hidden = true;
   if (mode === 'quick') {
     setText(ui['mode-title'], '快速體驗');
-    setText(ui['mode-copy'], '先練操控 2 分鐘，再進行 AI 對戰與單人刷分，各 1 分鐘。暫停或重設飛機時仍然計時。');
+    setText(ui['mode-copy'], '先練操控 1 分鐘，再進行 2 分鐘 AI 對戰與 1 分鐘單人刷分。暫停或重設飛機時仍然計時。');
   } else if (mode === 'training') {
     const training = local.training;
     setText(ui['mode-title'], training.level.title);
