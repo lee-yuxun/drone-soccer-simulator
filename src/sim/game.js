@@ -22,15 +22,17 @@ export function gameCreate(options = {}) {
     pilotRole, controls, course, settings, difficulty = 'normal', size } = options;
   const profile = profiles[profileId] ?? profiles['course-3v3'];
   const practice = mode === 'training' ? levels[clamp(level - 1, 0, levels.length - 1)] : null;
-  const match = mode === 'match' || mode === 'lan';
-  const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : 0;
-  const teamSize = size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
+  const soloBrush = mode === 'brush';
+  const match = soloBrush || mode === 'match' || mode === 'lan';
+  const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : soloBrush ? 60 : 0;
+  const goals = standardGoals(field.length);
+  const teamSize = soloBrush ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
   const game = {
     id: randomId(), options, mode, pilotId, profileId, teamSize, difficulty, match, practice,
-    pilotRole: pilotRole === 'defender' ? 'defender' : 'striker',
-    matchKind: ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
+    pilotRole: !soloBrush && pilotRole === 'defender' ? 'defender' : 'striker',
+    matchKind: !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
     field: practice?.field ?? { ...field, height: settings?.height === 4 && !profile.manual ? 4 : field.height },
-    goals: practice?.goals ?? standardGoals(field.length),
+    goals: practice?.goals ?? (soloBrush ? goals.filter(goal => goal.direction > 0) : goals),
     controls: { ...controlDefaults, ...controls }, manual: match && profile.manual,
     brushSeconds,
     setSeconds: brushSeconds || (profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds),
@@ -53,6 +55,9 @@ export function gameCreate(options = {}) {
 }
 
 function createRoster(game, roster) {
+  if (game.mode === 'brush') {
+    return [droneAt({ id: game.pilotId, x: -(game.field.length / 2 - takeoffArea.depth * .79) })];
+  }
   if (game.match) {
     const localRoster = game.mode === 'match' ? [{ id: game.pilotId, team: 0, role: game.pilotRole }] : roster;
     if (game.mode === 'match' && game.matchKind !== 'solo') {
@@ -92,7 +97,7 @@ export function doAction(game, id, action) {
     if (game.phase !== 'countdown' && timeValid(game.phase)) {
       drone.armed = !drone.armed;
       emit(game, drone.armed ? 'arm' : 'disarm', { player: id });
-    } else if (game.match && game.phase === 'countdown' && !drone.early) {
+    } else if (game.match && game.mode !== 'brush' && game.phase === 'countdown' && !drone.early) {
       drone.early = true;
       foul(game, drone, '提前解鎖起飛');
     }
@@ -161,7 +166,7 @@ function advanceSet(game) {
   if (game.brushSeconds) {
     game.sets.push([...game.score]);
     for (const goal of game.trace.goals) goal.setEnded = true;
-    if (winner !== null) game.wins[winner]++;
+    if (winner !== null && game.mode !== 'brush') game.wins[winner]++;
     game.remaining = 0;
     game.phase = 'finished';
     emit(game, 'finished', { team: winner });
@@ -397,7 +402,8 @@ export function tickGame(game, inputs = {}, dt = STEP) {
   if (!game.penalty) {
     for (const team of [0, 1]) {
       const airborne = game.drones.filter(drone => drone.team === team && drone.active && drone.p.y > radius + .02);
-      if (game.blocked[team] && airborne.every(inHome)) {
+      const returned = game.mode === 'brush' ? inHome(game.drones[0]) : airborne.every(inHome);
+      if (game.blocked[team] && returned) {
         game.blocked[team] = false;
         game.attackStart[team] = game.time;
         const goal = game.trace.goals.findLast(goal => goal.team === team && goal.returned == null);

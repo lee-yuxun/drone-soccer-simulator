@@ -18,6 +18,7 @@
   <nav class="modes" aria-label="模式">
     <button type="button" data-mode="free" aria-pressed="true">自由飛行</button>
     <button type="button" data-mode="training" aria-pressed="false">30 級訓練</button>
+    <button type="button" data-mode="brush" aria-pressed="false">刷分賽</button>
     <button type="button" data-mode="match" aria-pressed="false">對戰</button>
     <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">區網對戰</button>
   </nav>
@@ -40,6 +41,7 @@
       <div class="team red"><span class="team-symbol" aria-hidden="true">▲</span><span id="red-team">紅隊</span><strong id="red-score">00</strong></div>
       <div class="timebox"><small id="time-label">飛行時間</small><strong id="clock">00:00</strong></div>
       <div class="team blue"><strong id="blue-score">00</strong><span id="blue-team">藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
+      <p id="brush-status" role="status" hidden></p>
     </header>
     <div class="viewport">
       <div id="stage"></div>
@@ -124,6 +126,18 @@
   <footer>課程／模擬器設計：李宇軒 Xuan</footer>
 </main>
 
+<dialog id="brush-dialog" aria-labelledby="brush-title">
+  <div class="dialog-head"><h2 id="brush-title">刷分賽</h2><button type="button" data-close>取消</button></div>
+  <p>操控一台得分手，對準球門直線過門。每次得分後回到己方半場，再挑戰下一球。</p>
+  <form id="brush-form">
+    <fieldset class="brush-duration">
+      <legend>計時</legend>
+      <label><input type="radio" name="duration" value="60" checked><span>1 分鐘</span></label>
+      <label><input type="radio" name="duration" value="120"><span>2 分鐘</span></label>
+    </fieldset>
+    <button type="submit" class="primary">開始刷分</button>
+  </form>
+</dialog>
 <dialog id="match-start-dialog" aria-labelledby="match-start-title">
   <div class="dialog-head"><h2 id="match-start-title">選擇對戰方式</h2><button type="button" data-close>取消</button></div>
   <form id="match-start-form">

@@ -205,6 +205,25 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 .lensbar, .role-chip, .telemetry, .toast { z-index: 3; }
 .role-chip, .telemetry, .toast { pointer-events: none; }
 #match-start-dialog { width: min(520px, calc(100% - 26px)); }
+#brush-dialog { width: min(400px, calc(100% - 26px)); }
+#brush-dialog > p { color: var(--muted); margin: 0 0 18px; }
+#brush-form { display: grid; gap: 18px; }
+.brush-duration { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border: 0; padding: 0; margin: 0; }
+.brush-duration legend { margin-bottom: 6px; color: var(--muted); font-size: .85rem; }
+.brush-duration label { position: relative; text-align: center; cursor: pointer; }
+.brush-duration input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.brush-duration span { display: block; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
+.brush-duration input:checked + span { color: var(--accent); border-color: #83964b; background: #2b3527; }
+.brush-duration input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+[data-solo-brush] .statbar { grid-template-columns: 1fr 1fr; grid-template-rows: 56px auto; }
+[data-solo-brush] .statbar .team.red { background: none; color: var(--accent); }
+[data-solo-brush] :is(.statbar .team.blue, .team-symbol, #role-tag, #event-toast, .telemetry div:not(:first-child)) { display: none; }
+#brush-status { grid-column: 1 / -1; margin: 0 0 9px; text-align: center; color: var(--muted); font-size: .85rem; }
+[data-solo-brush] .telemetry div:first-child { border-right: 0; min-width: 56px; }
+@media(max-width:690px){
+  .modes { gap: 5px; }
+  .modes button { font-size: .84rem; padding-inline: 6px; }
+}
 .match-duration { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
 #shared-help { font-size: .9rem; color: var(--muted); }
 .shared-hud { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: .86rem; }

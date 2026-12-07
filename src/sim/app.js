@@ -14,7 +14,7 @@ import { startAccess } from './access-ui.js';
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
-  brushSeconds: 0, lanBrushSeconds: 0,
+  brushSeconds: 0, lanBrushSeconds: 0, soloBrushSeconds: 60,
   ...read('match-options', {}) };
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
@@ -167,6 +167,7 @@ $('camera-p2').onchange = () => {
 };
 
 function syncTabs() {
+  document.body.toggleAttribute('data-solo-brush', mode === 'brush');
   for (const node of document.querySelectorAll('[data-mode]')) {
     node.setAttribute('aria-pressed', String(node.dataset.mode === mode));
   }
@@ -187,7 +188,8 @@ function openMode(value) {
     return;
   }
   const settings = {
-    height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds, brushSeconds: options.brushSeconds,
+    height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds,
+    brushSeconds: mode === 'brush' ? options.soloBrushSeconds : options.brushSeconds,
   };
   local = gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
     pilotRole: options.pilotRole, matchKind: options.matchKind, controls, course, settings, difficulty: options.difficulty,
@@ -259,6 +261,7 @@ function events(state, own, now) {
     switch (event.type) {
       case 'goal': {
         audio.sound('goal', event.id);
+        if (mode === 'brush') break;
         showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '進球！' +
           (event.score && mode !== 'training' ? '　' + event.score.join(' : ') : ''), now);
         if (mode === 'lan' && $('replay-dialog').open) renderGoals();
@@ -277,7 +280,8 @@ function events(state, own, now) {
       case 'setEnd': audio.sound('setEnd', event.id); showToast('本局由' + (state.teamNames ?? TEAM_NAMES)[event.team] + '獲勝', now); break;
       case 'finished': {
         audio.sound('finished', event.id);
-        showToast(event.team === null ? '比賽平手' : (state.teamNames ?? TEAM_NAMES)[event.team] + '贏得比賽', now, 8000);
+        if (mode !== 'brush') showToast(event.team === null ? '比賽平手' :
+          (state.teamNames ?? TEAM_NAMES)[event.team] + '贏得比賽', now, 8000);
         if (mode === 'lan') lan.requestTrace();
         break;
       }
@@ -292,6 +296,7 @@ function titleForState(state) {
   if (state.phase === 'countdown') return '準備起飛　' + Math.ceil(state.remaining);
   if (state.phase === 'break') return '局間休息　' + clock(Math.ceil(state.remaining)) + '　' + state.score.join(' : ');
   if (state.phase === 'finished') {
+    if (state.mode === 'brush') return '挑戰完成 · ' + state.score[0] + ' 分';
     const winner = state.wins[0] > state.wins[1] ? 0 : 1;
     if (state.brushSeconds) {
       const result = state.score[0] === state.score[1] ? '平手' : (state.teamNames ?? TEAM_NAMES)[winner] + '獲勝';
@@ -309,12 +314,13 @@ function updateHud(now) {
   const own = ownNow();
   const player = state.drones.find(drone => drone.id === own);
   const training = mode === 'training' ? local.training : null;
+  const soloBrush = mode === 'brush';
   const teamNames = state.teamNames ?? TEAM_NAMES;
-  setText(ui['red-team'], teamNames[0]);
+  setText(ui['red-team'], soloBrush ? '進球' : teamNames[0]);
   setText(ui['blue-team'], teamNames[1]);
   setText(ui['red-score'], String(state.score[0]).padStart(2, '0'));
   setText(ui['blue-score'], String(state.score[1]).padStart(2, '0'));
-  const competitive = mode === 'match' || mode === 'lan';
+  const competitive = state.match || mode === 'lan';
   const remaining = mode === 'lan' ? state.remaining : state.penalty?.lasts ?? state.remaining;
   const timerLabel = phaseName(state.phase) ?? (state.brushSeconds ? '刷分賽 · 剩餘時間' : competitive ? 'SET ' + state.setNumber + ' · 局勝 ' +
     state.wins.join('–') : training ? '訓練剩餘' : '飛行時間');
@@ -322,6 +328,16 @@ function updateHud(now) {
     training ? Math.ceil(Math.max(0, training.level.limit * training.settings.timeScale - training.elapsed)) : state.time;
   setText(ui['time-label'], timerLabel);
   setText(ui.clock, clock(timerValue));
+  const brushStatus = $('brush-status');
+  brushStatus.hidden = !soloBrush;
+  if (soloBrush) {
+    setText(brushStatus, state.phase === 'finished' ? '按重設再挑戰一次' :
+      state.phase === 'countdown' ? '等待哨音' :
+      player?.flipped ? '翻覆，請落地後翻正' :
+      player?.recovering ? '翻正中' :
+      state.blocked[0] ? '已進球，回到己方半場再攻' :
+      player?.armed ? '對準門心直線過門' : '解鎖後起飛，門心高 2 m');
+  }
   const role = player ? (player.team ? '◆ ' : '▲ ') + teamNames[player.team] + ' · ' + ROLE_NAMES[player.role] : '觀戰席';
   const split = isShared() && !replay.active;
   setText(ui['role-tag'], (split ? '玩家 1 · ' : '') + role + (mode === 'lan' && !lan.online ? ' · 重連中' : ''));
@@ -369,7 +385,7 @@ function updateHud(now) {
   setText(ui['flight-status'], flightStatus);
   ui.arm.firstChild.nodeValue = player?.armed ? '鎖定馬達 ' : '解鎖馬達 ';
   ui.arm.disabled = !player?.active || player.flipped || Boolean(player.recovering) || tipping || finishedTraining ||
-    ['inspection', 'break', 'finished'].includes(state.phase) || replay.active;
+    ['inspection', 'break', 'finished'].includes(state.phase) || soloBrush && state.phase === 'countdown' || replay.active;
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || replay.active;
   ui.stop.disabled = !player?.active || !player.armed || finishedTraining || replay.active;
   ui.reset.disabled = mode === 'lan' || replay.active;
@@ -471,6 +487,10 @@ function renderMode() {
       [i + 1, (i < 10 ? '雛鳥' : i < 20 ? '麻雀' : '隼鷹') + ' ' + (i + 1) + '｜' + level.title]),
       selectedLevel, chosen => startLevel(Number(chosen)), 'level');
     selectorSlot.append(selector);
+  } else if (mode === 'brush') {
+    setText(ui['mode-title'], '單人刷分賽');
+    setText(ui['mode-copy'], '全機正面穿過球門得 1 分。得分後回到起飛側，再挑戰下一球。');
+    extra.append(button('更改計時', () => openDialog('brush-dialog')));
   } else if (mode === 'match' || mode === 'lan') {
     const state = stateNow();
     setText(ui['mode-title'], state.brushSeconds ? '刷分賽' : mode === 'lan' ? '聯機比賽' : matchNames[local.matchKind]);
@@ -564,6 +584,7 @@ function openDialog(id) {
   input.clear();
   const popup = $(id);
   if (id === 'pause-dialog' && mode !== 'lan') local.paused = true;
+  if (id === 'brush-dialog' && !popup.open) $('brush-form').elements.duration.value = String(options.soloBrushSeconds);
   if (id === 'match-start-dialog' && !popup.open) {
     const form = $('match-start-form');
     form.elements.namedItem('pilot-role').value = options.pilotRole === 'defender' ? 'defender' : 'striker';
@@ -603,6 +624,7 @@ document.addEventListener('click', event => {
   audio.enable();
   const { mode: value, dialog } = node.dataset;
   if (value === 'match') openDialog('match-start-dialog');
+  else if (value === 'brush') openDialog('brush-dialog');
   else if (value) openMode(value);
   if (dialog) openDialog(dialog);
   if (node.hasAttribute('data-close')) node.closest('dialog')?.close();
@@ -613,6 +635,15 @@ function updateMatchHelp() {
   $('brush-help').hidden = !brush;
   $('match-round').disabled = brush || options.profileId === 'fai-f9ab-2026';
 }
+$('brush-form').onsubmit = event => {
+  event.preventDefault();
+  const duration = Number(new FormData(event.currentTarget).get('duration'));
+  options.soloBrushSeconds = duration === 120 ? 120 : 60;
+  saveOptions();
+  $('brush-dialog').close();
+  $('flight-dialog').close();
+  openMode('brush');
+};
 $('match-start-form').onchange = updateMatchHelp;
 $('match-start-form').onsubmit = event => {
   event.preventDefault();
@@ -966,7 +997,9 @@ function frame(now) {
     lan.tick(now, null);
     accumulator += dt;
     while (accumulator >= STEP) {
-      if (!viewingRules) tickGame(local, { [local.pilotId]: values, [secondPilotId]: partner }, STEP);
+      if (!viewingRules && !(mode === 'brush' && $('brush-dialog').open)) {
+        tickGame(local, { [local.pilotId]: values, [secondPilotId]: partner }, STEP);
+      }
       accumulator -= STEP;
     }
     if (local.training && local.time - lastTrialSample >= .1) {

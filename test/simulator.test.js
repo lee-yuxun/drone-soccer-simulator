@@ -439,3 +439,47 @@ test('one- and two-minute score attacks finish on time with the higher score or 
     assert.equal(game.events.at(-1).team, winner);
   }
 });
+
+test('solo score attack requires a return to the starting half between straight passes', () => {
+  for (const brushSeconds of [60, 120]) {
+    const game = gameCreate({ mode: 'brush', settings: { brushSeconds }, pilotRole: 'defender', matchKind: 'versus' });
+    const [pilot] = game.drones;
+    const [goal] = game.goals;
+    assert.equal(game.drones.length, 1);
+    assert.equal(game.goals.length, 1);
+    assert.equal(game.trace.teamSize, 1);
+    assert.equal(pilot.role, 'striker');
+    assert.equal(pilot.ai, false);
+    assert.equal(pilot.yaw, 0);
+    assert.equal(pilot.p.z, goal.z);
+    run(game, 3);
+    assert.equal(game.remaining, brushSeconds);
+
+    const score = () => {
+      seed(pilot, goal.x - .28, goal.y, goal.z);
+      run(game, .42);
+    };
+    score();
+    assert.equal(game.score[0], 1);
+    assert.equal(game.blocked[0], true);
+
+    seed(pilot, goal.x + .45, radius, 0);
+    pilot.armed = false;
+    run(game, .1);
+    assert.equal(game.blocked[0], true, 'Landing on the goal side cannot rearm the scoring gate');
+    score();
+    assert.equal(game.score[0], 1, 'Consecutive pass before returning earns no point');
+
+    seed(pilot, goal.x + .29, goal.y, goal.z, -1);
+    run(game, .42);
+    assert.equal(game.score[0], 1, 'A reverse pass earns no point');
+    seed(pilot, -.4, goal.y, 0, -1);
+    run(game, .12);
+    assert.equal(game.blocked[0], false);
+    score();
+    assert.deepEqual(game.score, [2, 0]);
+    run(game, game.remaining + STEP);
+    assert.equal(game.phase, 'finished');
+    assert.deepEqual(game.sets, [[2, 0]]);
+  }
+});

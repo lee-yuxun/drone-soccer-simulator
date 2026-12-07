@@ -348,6 +348,12 @@ export function createView(container) {
         const pose = chasePose(point, yaw, state.field);
         position = pose.eye;
         look.copy(pose.target);
+        if (state.mode === 'brush') {
+          const goal = state.goals[0];
+          look.set(point.x + c * .85,
+            point.y + .17 + T.MathUtils.clamp((goal.y - point.y) * .22, -.25, .48),
+            point.z + s * .85);
+        }
       }
     } else if (state.field.length > 8) {
       position.z *= 1.11;
