@@ -3,11 +3,13 @@ import { point } from './flight.js';
 import { gameCreate } from './game.js';
 
 const practiceDuration = 60000;
+const exerciseDuration = 30000;
 const briefingDuration = 5000;
 const roundDuration = 60000;
 
 const stage = (x, y, z, extra) => ({ type: 'point', p: point(x, y, z), radius: .29, ...extra });
 const awayGoal = goalAt(2);
+const homeGoal = goalAt(-2);
 const drill = (title, stages, airborneStart = true) => ({
   title, start: [-1.45, .9, 0, 0], stages, field, goals: [], previewStages: 1, airborneStart,
 });
@@ -41,9 +43,22 @@ export const quickPhases = [
       stage(-1.45, .9, 0, { type: 'turn', radius: .48, yaw: 0 }),
     ]),
   },
+  {
+    title: '得分練習', mode: 'training', exercise: 'score',
+    cues: [cue('pitch', 'up', 4, '保持 2 m 高度，向前飛，讓整台無人機從正面穿過藍色球門。進 1 球就完成。')],
+    level: { ...drill('得分練習', [stage(awayGoal.x, awayGoal.y, 0, { type: 'goal', gate: awayGoal.id })]),
+      start: [-.65, awayGoal.y, 0, 0], goals: [awayGoal] },
+  },
+  {
+    title: '防守練習', mode: 'training', exercise: 'defend',
+    level: { ...drill('防守練習', [stage(-1.5, homeGoal.y, 0, { type: 'defend' })]),
+      start: [-1.5, homeGoal.y, .48, 0], goals: [homeGoal], opponent: 'attack', opponentStart: [1.3, homeGoal.y, 0] },
+  },
   { title: '單人刷分賽', mode: 'brush', briefing: '在 1 分鐘內盡量得分。整台無人機從正面穿過球門得 1 分。進球後繞門回到己方半場，再進攻。' },
   { title: 'AI 對戰', mode: 'match', briefing: '在 1 分鐘內突破 AI 防守，正面穿門得分。藍隊進攻時，回到紅門前攔截。' },
 ];
+
+export const quickControlCount = quickPhases.filter(phase => phase.mode === 'training' && !phase.exercise).length;
 
 export const quickCues = {
   attack: cue('pitch', 'up', 4, '把機頭對準藍色球門，保持 2 m 高度，向前完整穿門。'),
@@ -58,7 +73,8 @@ export function cueStick(axis, mode) {
 export function createQuickGame(index, controls) {
   const phase = quickPhases[index];
   const seconds = roundDuration / 1000;
-  const game = gameCreate({ mode: phase.mode, drill: phase.level && { ...phase.level, limit: practiceDuration / 1000 },
+  const game = gameCreate({ mode: phase.mode,
+    drill: phase.level && { ...phase.level, limit: (phase.exercise ? exerciseDuration : practiceDuration) / 1000 },
     profileId: 'course-3v3', pilotRole: 'striker', difficulty: 'easy',
     controls: { ...controls, stabilize: true }, course: courseDefaults,
     settings: { setSeconds: seconds, brushSeconds: phase.mode === 'brush' ? seconds : 0 } });
@@ -92,11 +108,18 @@ export function advanceQuickExperience(run, now, result) {
     return true;
   }
 
-  if (quickPhases[run.phase].mode === 'training') {
+  const phase = quickPhases[run.phase];
+  if (phase.mode === 'training') {
     if (!expired && result !== true) return false;
     run.outcomes[run.phase++] = result === true;
-    if (expired) while (quickPhases[run.phase]?.mode === 'training') run.outcomes[run.phase++] = false;
-    if (quickPhases[run.phase]?.mode === 'training') return true;
+    if (expired && !phase.exercise) {
+      while (run.phase < quickControlCount) run.outcomes[run.phase++] = false;
+    }
+    const next = quickPhases[run.phase];
+    if (next.mode === 'training') {
+      if (next.exercise) run.deadline = now + exerciseDuration;
+      return true;
+    }
   } else {
     if (!expired) return false;
     run.outcomes[run.phase++] = result;
