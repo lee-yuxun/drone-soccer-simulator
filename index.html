@@ -95,6 +95,11 @@
       </div>
       <p id="event-toast" class="toast" role="status" hidden></p>
       <section id="training-result" class="result" aria-labelledby="training-result-title" hidden></section>
+      <section id="quick-briefing" class="result" aria-labelledby="quick-briefing-title" hidden>
+        <h2 id="quick-briefing-title"></h2>
+        <p id="quick-briefing-text"></p>
+        <p><strong id="quick-briefing-count">5</strong> 秒後開始</p>
+      </section>
       <section id="quick-result" class="result" aria-labelledby="quick-result-title" hidden>
         <h2 id="quick-result-title" tabindex="-1">體驗結束</h2>
         <ul id="quick-outcomes"></ul>
@@ -152,8 +157,8 @@
 
 <dialog id="quick-dialog" aria-labelledby="quick-title">
   <div class="dialog-head"><h2 id="quick-title">快速體驗</h2><button type="button" data-close>取消</button></div>
-  <p>先跟著搖桿示範練習 1 分鐘，再進行 2 分鐘 AI 對戰和 1 分鐘單人刷分賽。每次體驗固定 4 分鐘。</p>
-  <button type="button" class="primary" id="quick-start">開始 4 分鐘體驗</button>
+  <p>操控練習最多 1 分鐘，完成一項就自動進到下一項。接著是單人刷分賽與 AI 對戰，各 1 分鐘，每場前有 5 秒說明與倒數。</p>
+  <button type="button" class="primary" id="quick-start">開始快速體驗</button>
 </dialog>
 <dialog id="brush-dialog" aria-labelledby="brush-title">
   <div class="dialog-head"><h2 id="brush-title">刷分賽</h2><button type="button" data-close>取消</button></div>

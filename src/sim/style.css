@@ -72,6 +72,8 @@ progress{width:100%;height:9px;accent-color:var(--accent)}
 .result h2{margin:0;color:var(--accent);font-size:1.22rem;line-height:1.25}
 .result.fail h2{color:#ffb9c7}
 .result p{margin:5px 0;color:#d9e4ef}
+#quick-briefing p{margin-top:10px;line-height:1.6}
+#quick-briefing-count{color:var(--accent);font-size:1.6rem;font-variant-numeric:tabular-nums}
 .training-result-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:12px}
 .training-result-actions button{min-height:42px}
 footer{padding:14px 0 0;color:var(--muted);font-size:.79rem}

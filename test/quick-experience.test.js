@@ -9,26 +9,50 @@ function run(game, seconds, input) {
   for (let tick = 0; tick < Math.round(seconds / STEP); tick++) tickGame(game, input);
 }
 
-test('quick experience allocates one minute to practice, two to AI and one to score attack', () => {
+test('completed controls advance immediately to score attack and AI with separate briefings', () => {
   const start = 10000;
   const session = newQuickExperience(start);
-  assert.deepEqual(quickPhases.map(phase => phase.endsAt), [15000, 30000, 45000, 60000, 180000, 240000]);
-  assert.equal(quickRemaining(session, start), 240000);
-  assert.equal(advanceQuickExperience(session, start + 10000, true), false);
-  assert.equal(session.phase, 0);
-  assert.equal(advanceQuickExperience(session, start + 59999, true), true);
-  assert.equal(session.phase, 3);
-  assert.deepEqual(session.outcomes.slice(0, 4), [true, null, null, null]);
-  assert.equal(advanceQuickExperience(session, start + 60000, true), true);
-  assert.equal(quickPhases[session.phase].mode, 'match');
-  assert.equal(advanceQuickExperience(session, start + 179999, [2, 1]), false);
-  assert.equal(advanceQuickExperience(session, start + 180000, [2, 1]), true);
+  assert.equal(quickRemaining(session, start), 60000);
+  assert.equal(advanceQuickExperience(session, start + 500, false), false);
+  for (const [index, elapsed] of [2500, 5000, 7500, 10000].entries()) {
+    assert.equal(advanceQuickExperience(session, start + elapsed, true), true);
+    assert.equal(session.phase, index + 1);
+    if (index < 3) assert.equal(quickRemaining(session, start + elapsed), 60000 - elapsed);
+  }
+  assert.deepEqual(session.outcomes.slice(0, 4), [true, true, true, true]);
   assert.equal(quickPhases[session.phase].mode, 'brush');
-  assert.equal(quickRemaining(session, start + 239000), 1000);
-  assert.equal(advanceQuickExperience(session, start + 240000, [3, 0]), true);
-  assert.deepEqual(session.outcomes.slice(4), [[2, 1], [3, 0]]);
+  assert.equal(session.briefing, true);
+  assert.equal(quickRemaining(session, start + 10000), 5000);
+  assert.equal(advanceQuickExperience(session, start + 14999), false);
+  assert.equal(advanceQuickExperience(session, start + 15000), true);
+  assert.equal(session.briefing, false);
+  assert.equal(quickRemaining(session, start + 15000), 60000);
+  assert.equal(advanceQuickExperience(session, start + 74999, [3, 0]), false);
+  assert.equal(advanceQuickExperience(session, start + 75000, [3, 0]), true);
+  assert.equal(quickPhases[session.phase].mode, 'match');
+  assert.equal(session.briefing, true);
+  assert.equal(quickRemaining(session, start + 75000), 5000);
+  assert.equal(advanceQuickExperience(session, start + 79999), false);
+  assert.equal(advanceQuickExperience(session, start + 80000), true);
+  assert.equal(session.briefing, false);
+  assert.equal(quickRemaining(session, start + 80000), 60000);
+  assert.equal(advanceQuickExperience(session, start + 139999, [2, 1]), false);
+  assert.equal(advanceQuickExperience(session, start + 140000, [2, 1]), true);
+  assert.deepEqual(session.outcomes.slice(4), [[3, 0], [2, 1]]);
   assert.equal(session.finished, true);
-  assert.equal(quickRemaining(session, start + 241000), 0);
+  assert.equal(quickRemaining(session, start + 141000), 0);
+});
+
+test('practice time runs out once for all unfinished controls', () => {
+  const session = newQuickExperience(0);
+  assert.equal(advanceQuickExperience(session, 1000, true), true);
+  assert.equal(advanceQuickExperience(session, 59999, false), false);
+  assert.equal(advanceQuickExperience(session, 60000, false), true);
+  assert.deepEqual(session.outcomes.slice(0, 4), [true, false, false, false]);
+  assert.equal(quickPhases[session.phase].mode, 'brush');
+  assert.equal(quickRemaining(session, 60000), 5000);
+  assert.equal(advanceQuickExperience(session, 66000), true);
+  assert.equal(quickRemaining(session, 66000), 60000);
 });
 
 test('quick flight starts aligned, supports keyboard practice and scores in both real competition modes', () => {
@@ -41,12 +65,12 @@ test('quick flight starts aligned, supports keyboard practice and scores in both
 
   for (const index of [4, 5]) {
     const game = createQuickGame(index);
-    assert.equal(game.drones.length, index === 4 ? 6 : 1);
-    assert.equal(game.goals.length, index === 4 ? 2 : 1);
+    assert.equal(game.drones.length, index === 4 ? 1 : 6);
+    assert.equal(game.goals.length, index === 4 ? 1 : 2);
     const [striker] = game.drones;
     assert.ok(striker.armed);
     assert.equal(striker.p.y, 2);
-    assert.equal(game.remaining, index === 4 ? 120 : 60);
+    assert.equal(game.remaining, 60);
     run(game, 2.05, { [striker.id]: { ...neutral(), pitch: 1 } });
     assert.equal(game.score[0], 1);
     assert.ok(game.blocked[0]);
