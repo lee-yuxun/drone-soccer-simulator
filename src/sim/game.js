@@ -23,6 +23,7 @@ export function gameCreate(options = {}) {
   const profile = profiles[profileId] ?? profiles['course-3v3'];
   const practice = mode === 'training' ? levels[clamp(level - 1, 0, levels.length - 1)] : null;
   const match = mode === 'match' || mode === 'lan';
+  const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : 0;
   const teamSize = size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
   const game = {
     id: randomId(), options, mode, pilotId, profileId, teamSize, difficulty, match, practice,
@@ -31,7 +32,8 @@ export function gameCreate(options = {}) {
     field: practice?.field ?? { ...field, height: settings?.height === 4 && !profile.manual ? 4 : field.height },
     goals: practice?.goals ?? standardGoals(field.length),
     controls: { ...controlDefaults, ...controls }, manual: match && profile.manual,
-    setSeconds: profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds,
+    brushSeconds,
+    setSeconds: brushSeconds || (profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds),
     breakSeconds: profile.manual ? profile.breakSeconds : settings?.breakSeconds ?? profile.breakSeconds,
     events: [], eventId: 0, time: 0, phase: 'playing', remaining: 0, paused: false,
     setNumber: 1, score: [0, 0], wins: [0, 0], sets: [], blocked: [false, false],
@@ -111,7 +113,7 @@ export function doAction(game, id, action) {
 function foul(game, drone, reason) {
   const team = 1 - drone.team;
   game.penalties[drone.team]++;
-  if (game.penaltyQueue.length < 8) game.penaltyQueue.push(team);
+  if (!game.brushSeconds && game.penaltyQueue.length < 8) game.penaltyQueue.push(team);
   emit(game, 'foul', { team: drone.team, player: drone.id, reason });
 }
 
@@ -156,6 +158,15 @@ function endPenalty(game) {
 
 function advanceSet(game) {
   const winner = game.score[0] === game.score[1] ? null : game.score[0] > game.score[1] ? 0 : 1;
+  if (game.brushSeconds) {
+    game.sets.push([...game.score]);
+    for (const goal of game.trace.goals) goal.setEnded = true;
+    if (winner !== null) game.wins[winner]++;
+    game.remaining = 0;
+    game.phase = 'finished';
+    emit(game, 'finished', { team: winner });
+    return;
+  }
   if (winner === null) {
     game.phase = 'golden';
     game.remaining = 0;
@@ -401,7 +412,7 @@ export function tickGame(game, inputs = {}, dt = STEP) {
 
 export function snapshot(game) {
   return {
-    id: game.id, mode: game.mode, profileId: game.profileId, field: game.field, goals: game.goals,
+    id: game.id, mode: game.mode, profileId: game.profileId, brushSeconds: game.brushSeconds, field: game.field, goals: game.goals,
     phase: game.phase, time: game.time, remaining: game.penalty?.lasts ?? game.remaining,
     setNumber: game.setNumber, score: game.score, blocked: game.blocked, wins: game.wins, sets: game.sets,
     teamNames: game.options.teamNames,

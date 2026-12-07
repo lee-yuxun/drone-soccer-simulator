@@ -422,3 +422,20 @@ test('shared matches give player 2 independent controls and a valid role', () =>
     assert.ok(game.remaining < 60);
   }
 });
+
+test('one- and two-minute score attacks finish on time with the higher score or a draw', () => {
+  for (const [brushSeconds, score, winner] of [[60, [3, 1], 0], [120, [2, 2], null], [120, [0, 2], 1]]) {
+    const game = gameCreate({ mode: 'match', settings: { brushSeconds } });
+    for (const drone of game.drones) drone.ai = false;
+    run(game, 3, {});
+    assert.equal(game.phase, 'playing');
+    assert.equal(game.remaining, brushSeconds);
+    game.score = score;
+    run(game, brushSeconds - 1, {});
+    assert.equal(game.phase, 'playing');
+    run(game, 1, {});
+    assert.equal(game.phase, 'finished');
+    assert.deepEqual(game.sets, [score]);
+    assert.equal(game.events.at(-1).team, winner);
+  }
+});

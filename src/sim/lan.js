@@ -447,6 +447,7 @@ export function makeLan(onState, onMessage, options, controls) {
     const size = $('room-size');
     size.value = lobby.size;
     size.disabled ||= lobby.competitive;
+    $('room-brush').disabled ||= Boolean(event);
     $('seats').replaceChildren(...[0, 1].map(team => {
       const group = make('div');
       group.append(make('h3', fixture ? TEAM_NAMES[team] + ' · ' + event.teams[fixture.teams[team]] : TEAM_NAMES[team]));

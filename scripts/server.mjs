@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
@@ -13,11 +13,20 @@ import { clamp, neutral } from '../src/sim/flight.js';
 import { profiles, rolesFor, STEP } from '../src/sim/config.js';
 import { createTournament, recordTournamentResult } from '../src/sim/tournament.js';
 import { loadTournaments, organizerKey } from './tournament-store.mjs';
+import { createAccess } from './access.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const port = Number(process.env.SIM_PORT ?? process.env.PORT ?? 8766);
 const lan = process.argv.includes('--lan');
 const host = process.env.SIM_HOST ?? (lan ? '0.0.0.0' : '127.0.0.1');
+const publicOrigin = process.env.SIM_PUBLIC_ORIGIN && new URL(process.env.SIM_PUBLIC_ORIGIN);
+const managed = process.env.SIM_ADMIN_TOKEN !== undefined;
+if (managed && (publicOrigin ? publicOrigin.protocol !== 'https:' || publicOrigin.href !== publicOrigin.origin + '/' :
+    !['127.0.0.1', 'localhost', '::1'].includes(host))) {
+  throw Error('公開的帳號服務必須設定 SIM_PUBLIC_ORIGIN=https://你的網域，並以 HTTPS 代理轉送。');
+}
+const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
+  secure: Boolean(publicOrigin), path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
 const files = /.(?:html|js|css|glb)$/;
@@ -25,6 +34,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
 
 function lanUrls(preferredAddress) {
+  if (access && publicOrigin) return [publicOrigin.href];
   const urls = new Set();
   const localPort = server.address().port;
   const interfaces = Object.entries(networkInterfaces()).flatMap(([name, entries]) => entries
@@ -42,6 +52,20 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
+    if (access && path !== '/healthz') {
+      if (publicOrigin && req.headers.host !== publicOrigin.host) return res.writeHead(421).end();
+      res.setHeader('Cache-Control', 'no-store');
+      if (path.startsWith('/api/access/') || path.startsWith('/api/admin/')) {
+        return await access.route(req, res, path);
+      }
+      if (!['/login.html', '/admin.html', '/src/sim/access-ui.js', '/src/sim/style.css'].includes(path) &&
+          !access.canLoad(access.token(req))) {
+        if (path === '/' || path === '/index.html' || path === '/models.html') {
+          return res.writeHead(303, { Location: '/login.html?' + new URLSearchParams({ next: path + url.search }) }).end();
+        }
+        return res.writeHead(401).end();
+      }
+    }
     if (req.method === 'GET' && path === '/lan-addresses') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(lan ? lanUrls(req.socket.localAddress) : []));
@@ -75,9 +99,10 @@ const server = createServer(async (req, res) => {
       res.end(req.method === 'HEAD' ? undefined : 'ok\n');
       return;
     }
+    const authPage = access && ['/login.html', '/admin.html'].includes(path);
     const publicPaths = /^(?:\/(?:index|models)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
-    if (!files.test(route) || !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
+    if (!files.test(route) || !authPage && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404).end();
       return;
     }
@@ -91,11 +116,21 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
+    if (access && ['/index.html', '/models.html'].includes(route)) {
+      const html = (await readFile(file, 'utf8')).replace('<body>', '<body data-managed>');
+      res.writeHead(200, { 'Content-Type': types['.html'], 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : html);
+    }
     res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': info.size,
-      'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      'Cache-Control': access ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
+      ...(authPage ? { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" } : {}) });
     if (req.method === 'HEAD') res.end();
     else createReadStream(file).on('error', () => res.destroy()).pipe(res);
   } catch {
+    if (!res.headersSent && req.url?.startsWith('/api/') && access) {
+      res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ error: '無法處理資料，請檢查輸入或聯絡管理員。' }));
+    }
     if (!res.headersSent) res.writeHead(404);
     res.end();
   }
@@ -139,13 +174,16 @@ const lobby = room => {
 server.on('upgrade', (req, socket, head) => {
   const origin = req.headers.origin;
   const sameOrigin = !origin || origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
-  if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) || sockets.clients.size >= 200) {
+  const accessToken = access?.token(req);
+  if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) || sockets.clients.size >= 200 ||
+      access && (!sameOrigin || publicOrigin && req.headers.host !== publicOrigin.host || !access.valid(accessToken))) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.end();
     return;
   }
   sockets.handleUpgrade(req, socket, head, ws => {
     ws.localAddress = req.socket.localAddress;
+    ws.accessToken = accessToken;
     sockets.emit('connection', ws);
   });
 });
@@ -298,10 +336,11 @@ function handle(socket, msg) {
       const profileId = Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;
       const setSeconds = [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
+      const brushSeconds = !room.record && [60, 120].includes(msg.lanBrushSeconds) ? msg.lanBrushSeconds : 0;
       const breakSeconds = [120, 150, 180, 240, 300].includes(msg.breakSeconds) ? msg.breakSeconds : 120;
       const tournamentFixture = room.record?.event.fixtures.find(fixture => fixture.id === room.nextFixture);
       room.game = gameCreate({ mode: 'lan', size: room.size, profileId,
-        settings: { height: msg.height === 4 ? 4 : 3, setSeconds, breakSeconds },
+        settings: { height: msg.height === 4 ? 4 : 3, setSeconds, breakSeconds, brushSeconds },
         roster: roster.map(publicSeat), difficulty: msg.difficulty,
         teamNames: tournamentFixture?.teams.map(index => room.record.event.teams[index]) });
       if (room.record) room.currentFixture = room.nextFixture;
@@ -348,6 +387,7 @@ sockets.on('connection', socket => {
   socket.joinedBy = Date.now() + 20000;
   socket.on('pong', () => { socket.alive = true; });
   socket.on('message', raw => {
+    if (access && !access.valid(socket.accessToken)) return socket.close(4003, 'access expired');
     if (Date.now() - windowTime > 1000) { windowTime = Date.now(); budget = 0; }
     if (++budget > 85) return;
     try {
@@ -359,6 +399,11 @@ sockets.on('connection', socket => {
   });
   socket.on('close', () => leave(socket, false));
 });
+
+if (access) setInterval(() => {
+  access.prune();
+  for (const socket of sockets.clients) if (!access.valid(socket.accessToken)) socket.close(4003, 'access expired');
+}, 1000);
 
 // Protocol pings detect connections that vanished without a close frame.
 setInterval(() => {

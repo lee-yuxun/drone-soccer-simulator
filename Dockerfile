@@ -2,9 +2,9 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY index.html models.html ./
+COPY index.html models.html login.html admin.html ./
 COPY src ./src
-COPY scripts/server.mjs scripts/tournament-store.mjs scripts/export-models.mjs ./scripts/
+COPY scripts/server.mjs scripts/access.mjs scripts/tournament-store.mjs scripts/export-models.mjs ./scripts/
 RUN npm run build
 RUN mkdir -p /app/data && chown node:node /app/data
 ENV SIM_HOST=0.0.0.0 PORT=8766 NODE_ENV=production

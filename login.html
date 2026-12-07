@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>登入｜足球無人機模擬器</title>
+<link rel="stylesheet" href="/src/sim/style.css">
+<script type="module" src="/src/sim/access-ui.js"></script>
+</head>
+<body>
+<main class="shell">
+  <section class="card">
+    <h1>足球無人機模擬器</h1>
+    <form id="access-login" class="form-grid">
+      <label>主板編號 <input name="serial" required maxlength="64" autocomplete="username" autocapitalize="characters" spellcheck="false"></label>
+      <label>密碼 <input name="password" required type="password" autocomplete="current-password"></label>
+      <button class="primary" type="submit">登入模擬器</button>
+    </form>
+    <p>請向管理員取得密碼或續用授權。</p>
+    <p id="access-status" role="status"></p>
+  </section>
+</main>
+</body>
+</html>

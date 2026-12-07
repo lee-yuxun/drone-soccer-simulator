@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>帳號管理｜足球無人機模擬器</title>
+<link rel="stylesheet" href="/src/sim/style.css">
+<script type="module" src="/src/sim/access-ui.js"></script>
+</head>
+<body>
+<main class="shell">
+  <section class="card">
+    <h1>帳號管理</h1>
+    <form id="access-admin-login" class="form-grid">
+      <label>管理金鑰 <input name="key" type="password" required autocomplete="off"></label>
+      <button class="primary" type="submit">開啟管理後台</button>
+    </form>
+    <section id="access-admin" hidden>
+      <div class="button-row">
+        <button id="access-refresh" type="button">更新使用時間</button>
+        <button id="access-admin-logout" type="button">離開後台</button>
+      </div>
+      <form id="access-account" class="form-grid">
+        <label>主板編號 <input name="serial" required maxlength="64" autocapitalize="characters" spellcheck="false"></label>
+        <label>方案 <select name="plan"><option value="trial">體驗版</option><option value="paid">收費版</option></select></label>
+        <label>重設試用剩餘分鐘 <input name="minutes" type="number" min="0" step="1" placeholder="留空保留原值"></label>
+        <label><input name="enabled" type="checkbox" checked> 啟用帳號</label>
+        <label><input name="reset" type="checkbox"> 重新產生密碼</label>
+        <button class="primary" type="submit">儲存帳號</button>
+        <button id="access-new" type="button">新增帳號</button>
+      </form>
+      <div class="tournament-table">
+        <table><thead><tr><th scope="col">主板編號</th><th scope="col">方案</th><th scope="col">狀態</th><th scope="col">累計使用</th><th scope="col">試用剩餘</th></tr></thead><tbody id="access-accounts"></tbody></table>
+      </div>
+    </section>
+    <p id="access-status" role="status"></p>
+  </section>
+</main>
+</body>
+</html>

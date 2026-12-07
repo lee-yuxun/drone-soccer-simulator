@@ -205,15 +205,17 @@ async function matchWithAI() {
   assert.match((await host.wait('error')).message,/準備/);
   guest.send({type:'ready'});
   await host.wait('lobby', data => data.members.filter(seat=>seat.ready).length===2);
-  host.send({type:'start'});
+  host.send({type:'start',lanBrushSeconds:120});
   const { state } = await guest.wait('state', packet => packet.state.phase==='playing');
+  assert.equal(state.brushSeconds,120);
+  assert.ok(state.remaining > 119 && state.remaining <= 120);
   assert.equal(state.drones.length, 6);
   assert.equal(state.drones.filter(drone=>drone.ai).length, 4);
   assert.ok([room.id, player.id].every(id => state.drones.some(drone=>drone.id===id && !drone.ai)));
   await guest.wait('state', packet => packet.state.drones.some(drone=>drone.ai && drone.p.y > .6));
   host.socket.close();
   guest.socket.close();
-  console.log('3v3 with AI: host-only setting, readiness gate, two human pilots, four AI pilots in flight.');
+  console.log('3v3 score attack: host-only AI setting, readiness gate, two human pilots, four AI pilots in flight.');
 }
 try {
   if (origin) {

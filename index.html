@@ -22,6 +22,7 @@
     <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">區網對戰</button>
   </nav>
   <div class="utilities">
+    <button type="button" id="access-player" hidden></button>
     <button type="button" data-dialog="rules-dialog">規則教學</button>
     <button type="button" data-dialog="settings-dialog">設定</button>
   </div>
@@ -133,6 +134,8 @@
       <label><input type="radio" name="match-kind" value="coop"><span><strong>同機雙人合作</strong><small>兩人各操控一台紅隊無人機，一起對抗 AI。</small></span></label>
     </fieldset>
     <p id="shared-help" hidden>兩位玩家各有自己的飛行視角。可接兩支手把或 ELRS 遙控器，也可共用一把鍵盤。</p>
+    <label class="match-duration">賽制 <select id="match-format" name="brush-seconds"><option value="0">標準對戰</option><option value="60">刷分賽 · 1 分鐘</option><option value="120">刷分賽 · 2 分鐘</option></select></label>
+    <p id="brush-help" hidden>限時單局，進球較多的隊伍獲勝，同分為平手。</p>
     <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘快打</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
     <fieldset class="match-roles">
       <legend>玩家 1 的紅隊角色</legend>

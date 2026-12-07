@@ -9,14 +9,17 @@ import { makeLan } from './lan.js';
 import { makeReplay, saveTrace, savedTrace } from './replay.js';
 import { mountRulesLesson } from './rules-lesson.js';
 import { createOnlineMotion } from './online-motion.js';
+import { startAccess } from './access-ui.js';
 
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
+  brushSeconds: 0, lanBrushSeconds: 0,
   ...read('match-options', {}) };
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單人練習賽', versus: '同機雙人對抗', coop: '同機雙人合作' };
+const matchFormats = [[0, '標準對戰'], [60, '刷分賽 · 1 分鐘'], [120, '刷分賽 · 2 分鐘']];
 const ui = {};
 for (const id of ['red-score', 'blue-score', 'red-team', 'blue-team', 'time-label', 'clock', 'role-tag', 'banner', 'altitude', 'speed',
   'collisions', 'event-toast', 'arm', 'reset', 'turtle', 'pause', 'stop', 'mode-title', 'mode-copy', 'flight-status',
@@ -184,7 +187,7 @@ function openMode(value) {
     return;
   }
   const settings = {
-    height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds,
+    height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds, brushSeconds: options.brushSeconds,
   };
   local = gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
     pilotRole: options.pilotRole, matchKind: options.matchKind, controls, course, settings, difficulty: options.difficulty,
@@ -272,7 +275,12 @@ function events(state, own, now) {
       case 'start': audio.sound('start', event.id); showToast('哨音已響，可以起飛', now); break;
       case 'penalty': audio.sound('penalty', event.id); showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '獲得 10 秒罰球', now); break;
       case 'setEnd': audio.sound('setEnd', event.id); showToast('本局由' + (state.teamNames ?? TEAM_NAMES)[event.team] + '獲勝', now); break;
-      case 'finished': audio.sound('finished', event.id); showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '贏得比賽', now, 8000); if (mode === 'lan') lan.requestTrace(); break;
+      case 'finished': {
+        audio.sound('finished', event.id);
+        showToast(event.team === null ? '比賽平手' : (state.teamNames ?? TEAM_NAMES)[event.team] + '贏得比賽', now, 8000);
+        if (mode === 'lan') lan.requestTrace();
+        break;
+      }
       default: break;
     }
   }
@@ -285,6 +293,10 @@ function titleForState(state) {
   if (state.phase === 'break') return '局間休息　' + clock(Math.ceil(state.remaining)) + '　' + state.score.join(' : ');
   if (state.phase === 'finished') {
     const winner = state.wins[0] > state.wins[1] ? 0 : 1;
+    if (state.brushSeconds) {
+      const result = state.score[0] === state.score[1] ? '平手' : (state.teamNames ?? TEAM_NAMES)[winner] + '獲勝';
+      return result + '　' + state.score.join(' : ');
+    }
     return (state.teamNames ?? TEAM_NAMES)[winner] + '獲勝　' + state.wins.join(' : ');
   }
   if (state.phase === 'penalty') return (state.teamNames ?? TEAM_NAMES)[state.penalty.team] + '罰球　' + Math.ceil(state.penalty.lasts);
@@ -304,7 +316,7 @@ function updateHud(now) {
   setText(ui['blue-score'], String(state.score[1]).padStart(2, '0'));
   const competitive = mode === 'match' || mode === 'lan';
   const remaining = mode === 'lan' ? state.remaining : state.penalty?.lasts ?? state.remaining;
-  const timerLabel = phaseName(state.phase) ?? (competitive ? 'SET ' + state.setNumber + ' · 局勝 ' +
+  const timerLabel = phaseName(state.phase) ?? (state.brushSeconds ? '刷分賽 · 剩餘時間' : competitive ? 'SET ' + state.setNumber + ' · 局勝 ' +
     state.wins.join('–') : training ? '訓練剩餘' : '飛行時間');
   const timerValue = competitive || state.phase === 'countdown' ? Math.ceil(Math.max(0, remaining ?? 0)) :
     training ? Math.ceil(Math.max(0, training.level.limit * training.settings.timeScale - training.elapsed)) : state.time;
@@ -419,7 +431,9 @@ function saveOptions() { store('match-options', options); }
 function matchOptions(target, includeSize = false) {
   const items = [];
   if (includeSize) items.push(optionMenu('隊伍大小', [[3, '3v3'], [5, '5v5']], 3,
-    value => lan.size(Number(value)), 'room-size'));
+    value => lan.size(Number(value)), 'room-size'),
+  optionMenu('賽制', matchFormats, options.lanBrushSeconds,
+    value => { options.lanBrushSeconds = Number(value); saveOptions(); }, 'room-brush'));
   items.push(
     optionMenu('規則設定', Object.entries(profiles).map(([id, profile]) => [id, profile.name]),
       options.profileId, value => { options.profileId = value; saveOptions(); }),
@@ -459,8 +473,8 @@ function renderMode() {
     selectorSlot.append(selector);
   } else if (mode === 'match' || mode === 'lan') {
     const state = stateNow();
-    setText(ui['mode-title'], mode === 'lan' ? '聯機比賽' : matchNames[local.matchKind]);
-    setText(ui['mode-copy'], (profiles[state.profileId]?.name ?? '') + ' · 先贏兩局。' +
+    setText(ui['mode-title'], state.brushSeconds ? '刷分賽' : mode === 'lan' ? '聯機比賽' : matchNames[local.matchKind]);
+    setText(ui['mode-copy'], (profiles[state.profileId]?.name ?? '') + (state.brushSeconds ? ' · 限時單局，以進球數決定勝負。' : ' · 先贏兩局。') +
       (mode === 'match' ? isShared() ? ' 玩家 2 使用 I／K 升降、J／L 偏航、U／O 前後、Y／P 左右，M 解鎖。' : ' AI 訓練輔助。' : ' 由房主伺服器同步。'));
     timing.sets = make('p');
     timing.penalties = make('p');
@@ -555,8 +569,8 @@ function openDialog(id) {
     form.elements.namedItem('pilot-role').value = options.pilotRole === 'defender' ? 'defender' : 'striker';
     form.elements.namedItem('match-kind').value = Object.hasOwn(matchNames, options.matchKind) ? options.matchKind : 'solo';
     const round = form.elements.namedItem('round-seconds');
-    round.disabled = options.profileId === 'fai-f9ab-2026';
-    round.value = round.disabled ? '180' : String(options.setSeconds);
+    round.value = options.profileId === 'fai-f9ab-2026' ? '180' : String(options.setSeconds);
+    $('match-format').value = String(options.brushSeconds);
     updateMatchHelp();
   }
   if (id === 'settings-dialog') {
@@ -595,6 +609,9 @@ document.addEventListener('click', event => {
 });
 function updateMatchHelp() {
   $('shared-help').hidden = $('match-start-form').elements.namedItem('match-kind').value === 'solo';
+  const brush = Number($('match-format').value) > 0;
+  $('brush-help').hidden = !brush;
+  $('match-round').disabled = brush || options.profileId === 'fai-f9ab-2026';
 }
 $('match-start-form').onchange = updateMatchHelp;
 $('match-start-form').onsubmit = event => {
@@ -602,7 +619,8 @@ $('match-start-form').onsubmit = event => {
   const data = new FormData(event.currentTarget);
   options.pilotRole = data.get('pilot-role');
   options.matchKind = data.get('match-kind');
-  options.setSeconds = Number(data.get('round-seconds') ?? 180);
+  options.brushSeconds = Number(data.get('brush-seconds'));
+  if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
   saveOptions();
   $('match-start-dialog').close();
   $('flight-dialog').close();
@@ -929,7 +947,7 @@ $('lan-return').onclick = () => {
 };
 savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
 openMode('free');
-lan.restore();
+startAccess().then(() => lan.restore());
 window.addEventListener('pagehide', () => {
   if (local?.trace?.goals.length) saveTrace(local.trace).catch(() => {});
 });
