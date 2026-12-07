@@ -38,6 +38,8 @@ test('managed access uses serials, enforces trial time across sessions, and pers
   const password = created.body.password;
   assert.ok(password && !readFileSync(path, 'utf8').includes(password));
   assert.equal((await request(login, { serial: 'FC-42', password: 'incorrect' })).status, 401);
+  for (let attempt = 0; attempt < 19; attempt++) await request(login, { serial: 'FC-42', password: 'incorrect' });
+  assert.equal((await request(login, { serial: 'FC-42', password: 'incorrect' })).status, 429);
   const first = await request(login, { serial: 'fc-42', password });
   assert.equal(first.body.validMs, 6000);
   assert.match(first.headers['Set-Cookie'], /HttpOnly; SameSite=Strict; Max-Age=43200; Secure$/);

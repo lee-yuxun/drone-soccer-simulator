@@ -146,10 +146,10 @@ export function createAccess({ path, adminToken, origin, secure, now = Date.now 
         }
       }
       if (route === '/api/access/login' && req.method === 'POST') {
-        if (limited(req)) return json(res, 429, { error: '嘗試次數過多，請稍後再試。' });
         const { serial, password } = await body(req);
         const account = accounts.get(serialNumber(serial));
         if (!account?.enabled || !matches(password, account.passwordHash)) {
+          if (limited(req)) return json(res, 429, { error: '嘗試次數過多，請稍後再試。' });
           return json(res, 401, { error: '主板編號或密碼錯誤，或帳號已停用。' });
         }
         if (account.plan === 'trial' && !account.trialMs) return json(res, 403, { error: '體驗時數已用完，請聯絡管理員。' });
