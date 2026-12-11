@@ -1,0 +1,31 @@
+name: 30-player room acceptance
+on:
+  push:
+    branches: ['staging/long-term-room-operations']
+    paths:
+      - '.github/workflows/room-acceptance.yml'
+      - 'scripts/acceptance-30.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: room-acceptance
+  cancel-in-progress: true
+jobs:
+  soak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 38
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm test
+      - name: Five 3v3 rooms, 30 minutes (loopback only)
+        shell: bash
+        run: |
+          allowed="$(awk '/Cpus_allowed_list/ {print $2}' /proc/self/status)"
+          first="${allowed%%[,-]*}"
+          SIM_BENCH_CPU="$first" SIM_BENCH_COMPRESSION=1 node scripts/acceptance-30.mjs 5 1800
