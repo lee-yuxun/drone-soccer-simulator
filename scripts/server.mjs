@@ -62,11 +62,23 @@ const files = /.(?:html|js|css|glb)$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
 
+let lanDiscoveryWarned = false;
 function lanUrls(preferredAddress) {
   if (access && publicOrigin) return [publicOrigin.href];
   const urls = new Set();
   const localPort = server.address().port;
-  const interfaces = Object.entries(networkInterfaces()).flatMap(([name, entries]) => entries
+  let adapters;
+  try {
+    adapters = networkInterfaces();
+  } catch {
+    // Interface enumeration can be denied in restricted environments.
+    if (!lanDiscoveryWarned) {
+      lanDiscoveryWarned = true;
+      console.warn('無法自動取得區網位址。房主可繼續使用本機，其他玩家請向房主索取實際區網網址。');
+    }
+    return [];
+  }
+  const interfaces = Object.entries(adapters).flatMap(([name, entries]) => entries
     .filter(info => info.family === 'IPv4' && !info.internal).map(info => ({ name, address: info.address })));
   const privateAddress = address => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address);
   const rank = ({ name, address }) => address === preferredAddress ? 4 :
