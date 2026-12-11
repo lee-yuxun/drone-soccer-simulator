@@ -353,3 +353,6 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 #rules-feedback:empty { display: none; }
 
 .shared-hud small { flex-basis: 100%; color: var(--muted); }
+
+.room-connection-notice { margin:0; padding:8px 14px; color:#ffdf9d; background:#3a2a16; border-block-start:1px solid #705735; font-size:.9rem; }
+body:has(#lan-dialog[open]) .room-connection-notice { display:none; }

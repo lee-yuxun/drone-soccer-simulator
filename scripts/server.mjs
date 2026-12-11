@@ -348,7 +348,7 @@ function handle(socket, msg) {
       room = makeTournamentRoom(record);
       rooms.set(room.code, room);
     }
-    if (!room) return error(socket, '找不到房間。請核對房間代碼及開房裝置的網址。');
+    if (!room) return error(socket, '找不到房間。請核對房間代碼及開房裝置的網址。', 'room-missing');
     if (msg.intent === 'play' && !msg.token && !roomListing(room).canPlay) {
       return error(socket, '這間房目前沒有可選席位，可選擇觀戰。', 'seats-unavailable');
     }

@@ -89,6 +89,12 @@ export function makeLan(onState, onMessage, options, controls) {
   const query = new URL(location.href).searchParams;
   const inviteCode = query.get('room');
   const invitedEndpoint = query.get('server');
+  const roomNotice = $('room-connection-notice');
+  function notifyRoom(text = '') {
+    if (!roomNotice) return;
+    if (roomNotice.textContent !== text) roomNotice.textContent = text;
+    roomNotice.hidden = !text;
+  }
   const status = text => { $('lan-status').textContent = text; };
   endpointInput.value = invitedEndpoint ?? (staticHost() ? read('room-endpoint', '') : '');
   advanced.open = Boolean(invitedEndpoint);
@@ -298,6 +304,7 @@ export function makeLan(onState, onMessage, options, controls) {
         session = { endpoint: target, room: message.room, token: message.token, organizer };
         saveSession(session);
         send({ type: 'control', settings: settings() });
+        notifyRoom();
         status('已加入房間。');
       } else if (message.type === 'lobby') {
         lobby = message;
@@ -318,6 +325,13 @@ export function makeLan(onState, onMessage, options, controls) {
         lastPong = performance.now();
         latency = Math.round(lastPong - message.now);
       } else if (message.type === 'error') {
+        if (joining && message.code === 'room-missing') {
+          const explanation = '找不到房間，或房間已關閉。房主可重新開房，其他玩家請使用新的邀請連結。';
+          if (session) notifyRoom(explanation);
+          status(explanation);
+        } else {
+          status(message.message);
+        }
         if (joining) {
           chooseSeatOnJoin = false;
           clearTimeout(timeout);
@@ -325,14 +339,16 @@ export function makeLan(onState, onMessage, options, controls) {
           socket.close();
           const guestRetry = message.code === 'seat-expired' && session && !session.organizer &&
             !bookmarks.some(entry => entry.endpoint === target && entry.room === packet.room);
-          if (session) resetRoom();
+          if (session) {
+            resetRoom();
+            if (message.code !== 'room-missing' && !guestRetry) notifyRoom(message.message);
+          }
           if (guestRetry) {
             connect(target, { type: 'join', room: packet.room });
             return;
           }
           if (message.code === 'seats-unavailable') refreshRooms();
         }
-        status(message.message);
       } else {
         onMessage(message);
       }
@@ -343,6 +359,7 @@ export function makeLan(onState, onMessage, options, controls) {
       client = null;
       if (event.code === 4001) {
         resetRoom();
+        notifyRoom('此席位已在另一個分頁接續。');
         status('此席位已在另一個分頁接續。');
         return;
       }
@@ -352,7 +369,9 @@ export function makeLan(onState, onMessage, options, controls) {
         status('無法連到房間服務。請確認網路連線，或請房主重新分享邀請連結。');
         return;
       }
-      status('連線中斷，正在重連。飛手席位暫時保留。');
+      const reconnecting = '連線中斷，正在重連。飛手席位暫時保留。';
+      notifyRoom(reconnecting);
+      status(reconnecting);
       const delay = Math.min(10000, 1000 * 2 ** Math.min(attempts++, 4));
       retryTimer = setTimeout(rejoin, delay);
     });
@@ -504,6 +523,7 @@ export function makeLan(onState, onMessage, options, controls) {
     socket?.close();
     clearTimeout(retryTimer);
     resetRoom();
+    notifyRoom();
     status('已離開房間。');
   }
   $('lan-leave').onclick = leaveRoom;

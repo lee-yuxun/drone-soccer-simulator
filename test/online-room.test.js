@@ -69,6 +69,9 @@ test('an HTTPS proxy can host an anonymous one-click room and a guest can join',
   assert.match(created.room, /^[0-9A-F]{16}$/);
   assert.deepEqual(created.lanUrls, []);
   const guest = await open('https://pages.example.test');
+  // Old invites must be distinguishable from an expired seat or a network outage.
+  const missing = await request(guest, { type: 'join', room: '0000000000000000' }, 'error');
+  assert.equal(missing.code, 'room-missing');
   const joined = await request(guest, { type: 'join', room: created.room }, 'joined');
   assert.equal(joined.room, created.room);
   assert.notEqual(joined.id, created.id);
