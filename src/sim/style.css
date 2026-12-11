@@ -359,3 +359,9 @@ body:has(#lan-dialog[open]) .room-connection-notice { display:none; }
 
 body:not([data-device-licenses]) .product-license-binding,
 body[data-device-licenses] .product-demo-binding { display:none; }
+
+.workstation-panel { padding:12px 0; border-block:1px solid var(--line); margin-block:12px 16px; }
+.workstation-panel h2 { margin:0 0 8px; }
+.workstation-panel p { color:var(--muted); margin:.5rem 0 0; }
+.workstation-panel .button-row { margin:.45rem 0; align-items:center; }
+.workstation-panel label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
