@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -112,7 +112,19 @@ try {
   assert.equal((await resumed.expect('joined')).organizer, true);
   const restored = (await resumed.expect('lobby')).tournament;
   assert.deepEqual(restored.fixtures.find(game => game.id === fixture.id).result, result);
-  console.log('Tournament fixtures, six human seats, authoritative settlement, and organizer recovery after restart verified.');
+
+  const backup = join(work, 'results.backup.json');
+  await copyFile(file, backup);
+  await stop();
+  await rm(file);
+  await copyFile(backup, file);
+  await start();
+  const fromBackup = await connect();
+  fromBackup.send({ type: 'join', room, token });
+  assert.equal((await fromBackup.expect('joined')).organizer, true);
+  const recovered = (await fromBackup.expect('lobby')).tournament;
+  assert.deepEqual(recovered.fixtures, restored.fixtures);
+  console.log('Tournament fixtures, six human seats, settlement, organizer restart, and backup restore verified.');
 } finally {
   await stop();
   await rm(work, { recursive: true, force: true });

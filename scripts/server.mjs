@@ -24,6 +24,12 @@ const hostingOrigin = process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PU
 const originValue = process.env.SIM_PUBLIC_ORIGIN || (process.env.SIM_ONLINE_ROOMS === '1' ? hostingOrigin : '');
 const publicOrigin = originValue && new URL(originValue);
 const managed = process.env.SIM_ADMIN_TOKEN !== undefined;
+const deviceLicenses = process.env.SIM_DEVICE_LICENSES === '1';
+if (deviceLicenses && (process.env.SIM_BROWSER_LICENSE_QA !== '1' || process.env.NODE_ENV === 'production' ||
+    lan || publicOrigin || !['127.0.0.1', 'localhost', '::1'].includes(host))) {
+  throw Error('瀏覽器綁定只限本機 QA，不可部署或用於正式授權。');
+}
+if (deviceLicenses && !managed) throw Error('開啟授權測試時需要設定 SIM_ADMIN_TOKEN。');
 const onlineRooms = process.env.SIM_ONLINE_ROOMS === '1';
 if (onlineRooms && (lan || managed || !publicOrigin || publicOrigin.protocol !== 'https:' ||
     publicOrigin.href !== publicOrigin.origin + '/')) {
@@ -49,18 +55,30 @@ const maxRoomMembers = integerSetting('SIM_MAX_ROOM_MEMBERS', onlineRooms ? 12 :
 const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', onlineRooms ? 60 : 0, 0, 3600);
 
 const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
-  secure: Boolean(publicOrigin), path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
+  secure: Boolean(publicOrigin), deviceLicenses, releaseVersion: process.env.SIM_RELEASE_VERSION, path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
 const files = /.(?:html|js|css|glb)$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
 
+let lanDiscoveryWarned = false;
 function lanUrls(preferredAddress) {
   if (access && publicOrigin) return [publicOrigin.href];
   const urls = new Set();
   const localPort = server.address().port;
-  const interfaces = Object.entries(networkInterfaces()).flatMap(([name, entries]) => entries
+  let adapters;
+  try {
+    adapters = networkInterfaces();
+  } catch {
+    // Interface enumeration can be denied in restricted environments.
+    if (!lanDiscoveryWarned) {
+      lanDiscoveryWarned = true;
+      console.warn('無法自動取得區網位址。房主可繼續使用本機，其他玩家請向房主索取實際區網網址。');
+    }
+    return [];
+  }
+  const interfaces = Object.entries(adapters).flatMap(([name, entries]) => entries
     .filter(info => info.family === 'IPv4' && !info.internal).map(info => ({ name, address: info.address })));
   const privateAddress = address => /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address);
   const rank = ({ name, address }) => address === preferredAddress ? 4 :
@@ -84,6 +102,7 @@ const server = createServer(async (req, res) => {
         return await access.route(req, res, path);
       }
       if (!['/login.html', '/admin.html', '/src/sim/access-ui.js', '/src/sim/style.css'].includes(path) &&
+          !(deviceLicenses && path === '/product.html') &&
           !access.canLoad(access.token(req))) {
         if (path === '/' || path === '/index.html' || path === '/models.html') {
           return res.writeHead(303, { Location: '/login.html?' + new URLSearchParams({ next: path + url.search }) }).end();
@@ -141,8 +160,9 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
-    if ((access || onlineRooms) && ['/index.html', '/models.html'].includes(route)) {
-      const html = (await readFile(file, 'utf8')).replace('<body>', onlineRooms ? '<body data-online-rooms>' : '<body data-managed>');
+    if (((access || onlineRooms) && ['/index.html', '/models.html'].includes(route)) ||
+        (deviceLicenses && (authPage || route === '/product.html'))) {
+      const html = (await readFile(file, 'utf8')).replace('<body>', onlineRooms ? '<body data-online-rooms>' : deviceLicenses ? '<body data-managed data-device-licenses>' : '<body data-managed>');
       res.writeHead(200, { 'Content-Type': types['.html'], 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? undefined : html);
     }

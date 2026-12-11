@@ -10,7 +10,8 @@
 <body>
 <main class="shell">
   <section class="card">
-    <h1>帳號管理</h1>
+    <h1 id="access-admin-title">帳號管理</h1>
+    <p id="access-admin-release" hidden></p>
     <form id="access-admin-login" class="form-grid">
       <label>管理金鑰 <input name="key" type="password" required autocomplete="off"></label>
       <button class="primary" type="submit">開啟管理後台</button>
@@ -20,17 +21,39 @@
         <button id="access-refresh" type="button">更新使用時間</button>
         <button id="access-admin-logout" type="button">離開後台</button>
       </div>
+      <section id="access-workstations" class="workstation-panel" aria-labelledby="access-workstations-title" hidden>
+        <h2 id="access-workstations-title">工作站管理</h2>
+        <div class="button-row">
+          <label>目前工作站 <select id="access-station-select"></select></label>
+          <span id="access-station-count" role="status"></span>
+        </div>
+        <div class="button-row">
+          <label>工作站名稱 <input id="access-station-name" maxlength="48" placeholder="例：五結教室 A"></label>
+          <button id="access-station-add" type="button">新增工作站</button>
+          <button id="access-station-rename" type="button">更名</button>
+          <button id="access-station-delete" type="button">移除空工作站</button>
+        </div>
+        <div class="button-row">
+          <label>搜尋設備 <input id="access-station-search" placeholder="輸入設備編號"></label>
+          <label>移動到 <select id="access-station-target"></select></label>
+          <button id="access-station-move" type="button" disabled>移動所選設備</button>
+        </div>
+        <p>在下方勾選設備以調站。移到「未分組」會移出工作站，但不會停用或刪除授權；退貨或遺失請另外停用。</p>
+      </section>
+      <h2 id="access-device-title">設備授權</h2>
       <form id="access-account" class="form-grid">
-        <label>主板編號 <input name="serial" required maxlength="64" autocapitalize="characters" spellcheck="false"></label>
+        <label>設備編號 <input name="serial" required maxlength="64" autocapitalize="characters" spellcheck="false"></label>
         <label>方案 <select name="plan"><option value="trial">體驗版</option><option value="paid">收費版</option></select></label>
-        <label>重設試用剩餘分鐘 <input name="minutes" type="number" min="0" step="1" placeholder="留空保留原值"></label>
+        <label id="access-trial-minutes">重設試用剩餘分鐘 <input name="minutes" type="number" min="0" step="1" placeholder="留空保留原值"></label>
         <label><input name="enabled" type="checkbox" checked> 啟用帳號</label>
-        <label><input name="reset" type="checkbox"> 重新產生密碼</label>
-        <button class="primary" type="submit">儲存帳號</button>
+        <label><input name="resetCode" type="checkbox"> 重新產生登入碼</label>
+        <label id="access-rebind" hidden><input name="rebind" type="checkbox"> 解除原綁定並發新登入碼（供換機）</label>
+        <label id="access-target-release" hidden>建議更新到版本 <input name="release" maxlength="32" placeholder="例如 1.1.0，留空不提醒"></label>
+        <button class="primary" type="submit">儲存設備授權</button>
         <button id="access-new" type="button">新增帳號</button>
       </form>
       <div class="tournament-table">
-        <table><thead><tr><th scope="col">主板編號</th><th scope="col">方案</th><th scope="col">狀態</th><th scope="col">累計使用</th><th scope="col">試用剩餘</th></tr></thead><tbody id="access-accounts"></tbody></table>
+        <table><thead><tr><th id="access-station-choice-heading" scope="col" hidden>移動</th><th scope="col">設備編號</th><th scope="col">方案</th><th id="access-state-heading" scope="col">狀態</th><th scope="col">累計使用</th><th scope="col">試用剩餘</th></tr></thead><tbody id="access-accounts"></tbody></table>
       </div>
     </section>
     <p id="access-status" role="status"></p>
