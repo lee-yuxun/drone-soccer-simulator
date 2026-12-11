@@ -1,4 +1,4 @@
-import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +14,7 @@ const runtimeFiles = new Map([
   ['examples/jsm/utils/BufferGeometryUtils.js', 'examples/jsm/utils/BufferGeometryUtils.js'],
 ]);
 
+await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 for (const folder of ['src', 'assets']) {
   await cp(join(root, folder), join(output, folder), { recursive: true });
@@ -31,12 +32,19 @@ if (process.env.SIM_PAGES_ROOM_ENDPOINT) {
   }
   roomEndpoint = url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 }
-for (const file of ['index.html', 'models.html', 'product.html']) {
+for (const file of ['index.html', 'models.html']) {
   const source = await readFile(join(root, file), 'utf8');
   const page = source.replaceAll('./node_modules/three/', './vendor/three/')
     .replace('<body>', '<body data-static-host>')
     .replace('<meta name="sim-room-endpoint" content="">',
       '<meta name="sim-room-endpoint" content="' + roomEndpoint + '">');
-  await writeFile(join(output, file), page);
+  const playable = file === 'index.html'
+    ? page.replace("./src/sim/app.js", "./src/sim/trial-play.js")
+      .replace('</head>', '<link rel="stylesheet" href="./src/sim/public-trial.css">\n</head>')
+    : page;
+  await writeFile(join(output, file === 'index.html' ? 'play.html' : file), playable);
+}
+for (const destination of ['index.html','product.html']) {
+  await copyFile(join(root,'trial.html'),join(output,destination));
 }
 await writeFile(join(output, '.nojekyll'), '');
