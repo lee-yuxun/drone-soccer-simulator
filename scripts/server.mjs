@@ -25,7 +25,11 @@ const originValue = process.env.SIM_PUBLIC_ORIGIN || (process.env.SIM_ONLINE_ROO
 const publicOrigin = originValue && new URL(originValue);
 const managed = process.env.SIM_ADMIN_TOKEN !== undefined;
 const deviceLicenses = process.env.SIM_DEVICE_LICENSES === '1';
-if (deviceLicenses && !managed) throw Error('開啟主機授權時需要設定 SIM_ADMIN_TOKEN。');
+if (deviceLicenses && (process.env.SIM_BROWSER_LICENSE_QA !== '1' || process.env.NODE_ENV === 'production' ||
+    lan || publicOrigin || !['127.0.0.1', 'localhost', '::1'].includes(host))) {
+  throw Error('瀏覽器綁定只限本機 QA，不可部署或用於正式授權。');
+}
+if (deviceLicenses && !managed) throw Error('開啟授權測試時需要設定 SIM_ADMIN_TOKEN。');
 const onlineRooms = process.env.SIM_ONLINE_ROOMS === '1';
 if (onlineRooms && (lan || managed || !publicOrigin || publicOrigin.protocol !== 'https:' ||
     publicOrigin.href !== publicOrigin.origin + '/')) {

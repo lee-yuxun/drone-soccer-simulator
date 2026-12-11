@@ -24,7 +24,7 @@ const message = text => { $('access-status').textContent = text; };
 if ($('access-login')) {
   if (licensedBuild) {
     $('access-password-label').textContent = '登入碼';
-    $('access-login-help').textContent = '向管理員取得主機編號及登入碼。未綁定版可累計試玩 15 分鐘；正式授權首次登入後綁定目前瀏覽器。換機或清除資料後請聯絡管理員。';
+    $('access-login-help').textContent = '本機測試用，請向管理員取得虛構主機編號與登入碼。未綁定可累計試玩 15 分鐘；測試綁定僅跟目前的瀏覽器，不代表實體主機已驗證。';
   }
   if (new URLSearchParams(location.search).has('expired')) message('登入已結束或體驗時間已用完。');
   $('access-login').onsubmit = async event => {
@@ -44,7 +44,7 @@ if ($('access-admin-login')) {
   const accountForm = $('access-account');
   const fields = accountForm.elements;
   if (licensedBuild) {
-    $('access-admin-title').textContent = '主機授權管理';
+    $('access-admin-title').textContent = '授權測試後台（不可販售）';
     $('access-trial-minutes').hidden = true;
     $('access-rebind').hidden = false;
     $('access-target-release').hidden = false;
