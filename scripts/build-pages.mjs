@@ -23,10 +23,20 @@ for (const [from, to] of runtimeFiles) {
   await mkdir(dirname(destination), { recursive: true });
   await copyFile(join(three, from), destination);
 }
-for (const file of ['index.html', 'models.html']) {
+let roomEndpoint = '';
+if (process.env.SIM_PAGES_ROOM_ENDPOINT) {
+  const url = new URL(process.env.SIM_PAGES_ROOM_ENDPOINT);
+  if (url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash || url.pathname !== '/room') {
+    throw Error('SIM_PAGES_ROOM_ENDPOINT 必須是 wss://網域/room。');
+  }
+  roomEndpoint = url.href.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+}
+for (const file of ['index.html', 'models.html', 'product.html']) {
   const source = await readFile(join(root, file), 'utf8');
   const page = source.replaceAll('./node_modules/three/', './vendor/three/')
-    .replace('<body>', '<body data-static-host>');
+    .replace('<body>', '<body data-static-host>')
+    .replace('<meta name="sim-room-endpoint" content="">',
+      '<meta name="sim-room-endpoint" content="' + roomEndpoint + '">');
   await writeFile(join(output, file), page);
 }
 await writeFile(join(output, '.nojekyll'), '');

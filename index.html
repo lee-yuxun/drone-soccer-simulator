@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>足球無人機模擬器</title>
+<meta name="sim-room-endpoint" content="">
 <link rel="stylesheet" href="./src/sim/style.css">
 <script type="importmap">
 {"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}
@@ -21,11 +22,13 @@
     <button type="button" data-mode="training" aria-pressed="false">30 級訓練</button>
     <button type="button" data-mode="brush" aria-pressed="false">刷分賽</button>
     <button type="button" data-mode="match" aria-pressed="false">對戰</button>
-    <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">區網對戰</button>
+    <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">連線對戰</button>
+    <button type="button" class="primary" id="quick-room" hidden>一鍵開房</button>
   </nav>
   <div class="utilities">
     <button type="button" id="access-player" hidden></button>
     <button type="button" data-dialog="rules-dialog">規則教學</button>
+    <button type="button" id="device-button" data-dialog="device-dialog">綁定設備</button>
     <button type="button" data-dialog="settings-dialog">設定</button>
   </div>
 </header>
@@ -310,11 +313,21 @@
   <p>實機飛行須遵循教練指導、場地規範與正式操作程序。</p>
   <button type="button" class="primary" id="confirm-check" disabled>確認完成巡檢</button>
 </dialog>
+<dialog id="device-dialog">
+  <div class="dialog-head"><h2>設備編號綁定</h2><button type="button" data-close>關閉</button></div>
+  <p>輸入球機或主板標示的設備編號，將它與本瀏覽器的模擬器設定關聯。可隨時更換或解除。這不是硬體驗證、登入或付費授權，編號不會傳到房間。</p>
+  <form id="device-form" class="form-grid">
+    <label>設備編號 <input id="device-serial" type="text" maxlength="64" required spellcheck="false" autocapitalize="characters" autocomplete="off"></label>
+    <div class="button-row"><button class="primary" type="submit">儲存綁定</button><button type="button" id="device-clear">解除綁定</button></div>
+  </form>
+  <p id="device-status" role="status"></p>
+</dialog>
 <dialog id="lan-dialog">
-  <div class="dialog-head"><h2>區網對戰</h2><button type="button" data-close aria-label="返回模擬器">返回</button></div>
+  <div class="dialog-head"><h2>連線對戰</h2><button type="button" data-close aria-label="返回模擬器">返回</button></div>
   <div id="lan-status" role="status"></div>
   <button type="button" id="lan-cancel-reconnect" hidden>取消重連</button>
   <section id="lan-entry">
+    <p id="lan-online-help" hidden>在瀏覽器內建立 3 對 3 房間，再複製邀請連結給朋友。不必另外啟動房主程式。</p>
     <div id="lan-public-help" hidden>
       <h3>加入比賽或觀戰</h3>
       <p>連上與房主相同的 Wi‑Fi，再掃描房主的 QR Code 或貼上分享網址。</p>
@@ -355,7 +368,7 @@
       <p id="lan-host-hint" hidden>在房主電腦使用 <code>npm run lan</code>，即可產生同一個 Wi‑Fi 可用的分享網址。</p>
       <details>
         <summary>使用房間代碼加入</summary>
-        <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="4" pattern="[0-9A-Fa-f]{4}" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
+        <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="16" pattern="(?:[0-9A-Fa-f]{4}|[0-9A-Fa-f]{16})" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
       </details>
       <details id="lan-tournament-create">
         <summary>舉辦月賽、季賽或年賽</summary>

@@ -35,6 +35,8 @@ jobs:
           npm run test:tournament
       - run: npm run build
       - run: npm run build:pages
+        env:
+          SIM_PAGES_ROOM_ENDPOINT: ${{ vars.SIM_PAGES_ROOM_ENDPOINT }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

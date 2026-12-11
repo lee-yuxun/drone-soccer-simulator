@@ -3,7 +3,7 @@ import { ROLE_NAMES, rolesFor, TEAM_NAMES } from './config.js';
 import { tournamentKinds, tournamentStandings } from './tournament.js';
 
 const resumeKey = 'drone-soccer:online-session';
-const roomCode = /^[A-F0-9]{4}$/i;
+const roomCode = /^(?:[A-F0-9]{4}|[A-F0-9]{16})$/i;
 const staticHost = () => document.body.hasAttribute('data-static-host');
 
 function savedSession() {
@@ -20,8 +20,10 @@ function saveSession(session) {
 function roomEndpoint(raw) {
   const secure = location.protocol === 'https:';
   if (!raw) {
-    if (staticHost()) throw new Error('請輸入主辦方提供的 WSS 連線伺服器，或開啟房主的邀請連結。');
-    return (secure ? 'wss://' : 'ws://') + location.host + '/room';
+    if (staticHost()) {
+      raw = document.querySelector('meta[name=sim-room-endpoint]')?.content;
+      if (!raw) throw new Error('此公開頁尚未接通房間服務。請開啟房主分享的連結。');
+    } else return (secure ? 'wss://' : 'ws://') + location.host + '/room';
   }
   let url;
   try { url = new URL(raw); } catch { throw new Error('請輸入完整的 WebSocket 伺服器網址。'); }
@@ -58,6 +60,17 @@ export function makeLan(onState, onMessage, options, controls) {
   let bookmarks = read('tournaments', []);
   const endpointInput = $('lan-server');
   const dialog = $('lan-dialog');
+  const quickRoom = $('quick-room');
+  const configured = staticHost() && Boolean(document.querySelector('meta[name=sim-room-endpoint]')?.content);
+  const canQuickCreate = !staticHost() || configured;
+  const hostedRooms = document.body.hasAttribute('data-online-rooms') || configured;
+  $('lan-tournament-create').hidden = hostedRooms;
+  const createRoom = () => ({ type: 'create', size: 3, competitive: true });
+  quickRoom.hidden = !canQuickCreate;
+  quickRoom.onclick = () => {
+    if (!dialog.open) dialog.showModal();
+    enter(createRoom(), true);
+  };
   const codeInput = $('lan-code');
   const cancelReconnect = $('lan-cancel-reconnect');
   const advanced = $('lan-advanced');
@@ -79,10 +92,11 @@ export function makeLan(onState, onMessage, options, controls) {
   const status = text => { $('lan-status').textContent = text; };
   endpointInput.value = invitedEndpoint ?? (staticHost() ? read('room-endpoint', '') : '');
   advanced.open = Boolean(invitedEndpoint);
+  $('lan-online-help').hidden = !canQuickCreate;
   if (roomCode.test(inviteCode ?? '')) codeInput.value = inviteCode.toUpperCase();
-  $('lan-public-help').hidden = !staticHost();
+  $('lan-public-help').hidden = !staticHost() || configured;
   function updateEntry() {
-    const remote = staticHost() && !advanced.open;
+    const remote = staticHost() && !configured && !advanced.open;
     $('lan-room-controls').hidden = remote;
     $('lan-practice').hidden = remote;
   }
@@ -90,7 +104,7 @@ export function makeLan(onState, onMessage, options, controls) {
   advanced.addEventListener('toggle', updateEntry);
   function setInviteQr(image, address, room) {
     image.hidden = !address;
-    if (!address) return;
+    if (!address) { image.removeAttribute('src'); return; }
     const qr = new URL('/lan-invite.svg', location.origin);
     qr.searchParams.set('address', address);
     if (room) qr.searchParams.set('room', room);
@@ -206,7 +220,7 @@ export function makeLan(onState, onMessage, options, controls) {
   tournamentForm.elements.kind.onchange = updateEdition;
   updateEdition();
   function renderBookmarks() {
-    $('lan-saved-tournaments').hidden = !bookmarks.length;
+    $('lan-saved-tournaments').hidden = hostedRooms || !bookmarks.length;
     savedChoice.replaceChildren(...bookmarks.map((entry, index) =>
       make('option', entry.title + ' · ' + entry.period + ' · ' + entry.room, { value: index })));
   }
@@ -335,7 +349,7 @@ export function makeLan(onState, onMessage, options, controls) {
       render();
       if (!session) {
         chooseSeatOnJoin = false;
-        status('連線失敗。請確認已連上同一個 Wi‑Fi，並重新開啟房主的邀請連結。');
+        status('無法連到房間服務。請確認網路連線，或請房主重新分享邀請連結。');
         return;
       }
       status('連線中斷，正在重連。飛手席位暫時保留。');
@@ -364,11 +378,11 @@ export function makeLan(onState, onMessage, options, controls) {
     const address = sameServer ? addressChoice.value : '';
     const link = new URL(address || location.pathname, location.origin);
     link.searchParams.set('room', lobby.room);
-    if (!sameServer) link.searchParams.set('server', endpoint);
+    if (!sameServer && !(configured && endpoint === roomEndpoint(''))) link.searchParams.set('server', endpoint);
     inviteInput.value = link.href;
     setInviteQr(qrImage, address, lobby.room);
     $('lan-share-copy').textContent = address ? '請玩家連上同一個 Wi‑Fi，再掃描或開啟連結。' :
-      '分享連結即可加入。區網 QR Code 可從房主電腦使用 npm run lan 開房取得。';
+      '將連結傳給受邀玩家；知道連結或房間代碼的人可加入。';
   }
   addressChoice.onchange = updateInvite;
   fixtureChoice.onchange = () => send({ type: 'select-fixture', id: Number(fixtureChoice.value) });
@@ -471,7 +485,7 @@ export function makeLan(onState, onMessage, options, controls) {
       return group;
     }));
   }
-  $('lan-create').onclick = () => enter({ type: 'create', size: 3, competitive: true });
+  $('lan-create').onclick = () => enter(createRoom());
   $('lan-create-practice').onclick = () => enter({ type: 'create', size: Number($('lan-size').value) });
   $('lan-join-form').onsubmit = event => {
     event.preventDefault();
@@ -517,7 +531,7 @@ export function makeLan(onState, onMessage, options, controls) {
           session = null;
           saveSession(null);
         }
-      } else if (codeInput.value && !staticHost() && !invitedEndpoint) {
+      } else if (codeInput.value && canQuickCreate && !invitedEndpoint) {
         enter({ type: 'join', room: codeInput.value });
       }
     },

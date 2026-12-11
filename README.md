@@ -145,3 +145,10 @@ npm run test:browser
 - 球場參考 OURSTEAM TDA193，場地內徑 6 × 3 × 3 m，氣柱直徑 25 cm。雙側懸門位於 X = ±2 m、高 2 m，開口直徑 40 cm、外徑 70 cm、厚度 10 cm。兩側底線中央起飛區採 1 m × 0.45 m，紅藍隊色標線。[鋒哥飛行起飛區參考](https://hsiaotwuav-droid.github.io/fengge-flight-media/sim/) · [OURSTEAM 產品頁](https://www.oursteam.com.tw/view-product.php?id=1258)
 - 無人機與遙控器依 IMG_1367–1371 建模，幾何尺寸部分依照片估算。單位為公尺，Y 軸向上，球場長邊沿 X。
 - 正式規則參考 FAI Sporting Code Volume F9 Drone Sports 2026 第 2 版，2026 年 6 月 1 日生效。[FAI 規則來源](https://www.fai.org/page/sporting-rules-0)
+
+### 商品測試版：設備編號與一鍵開房（不需帳號）
+
+- 產品介紹入口：`product.html`。模擬器右上「綁定設備」可輸入球機／主板編號；紀錄留在相同來源的瀏覽器中，可更換或解除。不會把編號送給房間、不會讀取硬體序號，也不做授權、付款或跨裝置同步。
+- 公開房間服務沿用同一個 Node.js 模擬器與 `/room` WebSocket。使用既有 Docker 部署法，設定 `SIM_ONLINE_ROOMS=1`、`SIM_PUBLIC_ORIGIN=https://你的網域`；請勿設定 `SIM_ADMIN_TOKEN` 或使用 `--lan`。HTTPS 代理需保留 Host、轉送 WebSocket。此入口一鍵建立 3v3，連結持有人可加入；公開模式不列房間清單，只支援一般對戰，不開放匿名建立永久賽事。
+- 若希望 **GitHub Pages** 同樣一鍵開房，在已驗證的公開房間服務設定 `SIM_ALLOWED_ORIGINS=https://lee-yuxun.github.io`，再把 GitHub Actions 變數 `SIM_PAGES_ROOM_ENDPOINT` 設為該服務的 `wss://你的網域/room` 後重新發佈。沒設定時不顯示頂部一鍵開房，免費單機與既有 LAN 流程不變。不要將密碼或金鑰寫在網頁或建置變數中。
+- 上線前驗收：用假設備編號測試綁定、重整、解除；用兩個不同網路連線的裝置驗證開房、分享連結、入座及同步。設定 1 台長駐主機、監控與容量限制後再對外宣傳。

@@ -21,6 +21,11 @@ const lan = process.argv.includes('--lan');
 const host = process.env.SIM_HOST ?? (lan ? '0.0.0.0' : '127.0.0.1');
 const publicOrigin = process.env.SIM_PUBLIC_ORIGIN && new URL(process.env.SIM_PUBLIC_ORIGIN);
 const managed = process.env.SIM_ADMIN_TOKEN !== undefined;
+const onlineRooms = process.env.SIM_ONLINE_ROOMS === '1';
+if (onlineRooms && (lan || managed || !publicOrigin || publicOrigin.protocol !== 'https:' ||
+    publicOrigin.href !== publicOrigin.origin + '/')) {
+  throw Error('公開一鍵開房必須使用 HTTPS 的 SIM_PUBLIC_ORIGIN，且不能同時使用 --lan 或帳號服務。');
+}
 if (managed && (publicOrigin ? publicOrigin.protocol !== 'https:' || publicOrigin.href !== publicOrigin.origin + '/' :
     !['127.0.0.1', 'localhost', '::1'].includes(host))) {
   throw Error('公開的帳號服務必須設定 SIM_PUBLIC_ORIGIN=https://你的網域，並以 HTTPS 代理轉送。');
@@ -52,8 +57,10 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
+    if ((onlineRooms || access) && publicOrigin && path !== '/healthz' && req.headers.host !== publicOrigin.host) {
+      return res.writeHead(421).end();
+    }
     if (access && path !== '/healthz') {
-      if (publicOrigin && req.headers.host !== publicOrigin.host) return res.writeHead(421).end();
       res.setHeader('Cache-Control', 'no-store');
       if (path.startsWith('/api/access/') || path.startsWith('/api/admin/')) {
         return await access.route(req, res, path);
@@ -100,7 +107,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     const authPage = access && ['/login.html', '/admin.html'].includes(path);
-    const publicPaths = /^(?:\/(?:index|models)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
+    const publicPaths = /^(?:\/(?:index|models|product)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
     if (!files.test(route) || !authPage && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404).end();
@@ -116,8 +123,8 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
-    if (access && ['/index.html', '/models.html'].includes(route)) {
-      const html = (await readFile(file, 'utf8')).replace('<body>', '<body data-managed>');
+    if ((access || onlineRooms) && ['/index.html', '/models.html'].includes(route)) {
+      const html = (await readFile(file, 'utf8')).replace('<body>', onlineRooms ? '<body data-online-rooms>' : '<body data-managed>');
       res.writeHead(200, { 'Content-Type': types['.html'], 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? undefined : html);
     }
@@ -179,6 +186,7 @@ server.on('upgrade', (req, socket, head) => {
   const sameOrigin = !origin || origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
   const accessToken = access?.token(req);
   if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) || sockets.clients.size >= 200 ||
+      onlineRooms && (req.headers.host !== publicOrigin.host || !origin || origin !== publicOrigin.origin && !allowedOrigins.has(origin)) ||
       access && (!sameOrigin || publicOrigin && req.headers.host !== publicOrigin.host || !access.valid(accessToken))) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.end();
@@ -246,8 +254,9 @@ function handle(socket, msg) {
   if (msg.type === 'ping') return send(socket, { type: 'pong', now: msg.now });
   if (msg.type === 'create' && !socket.room) {
     if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
+    if (onlineRooms && msg.tournament) return error(socket, '公開房間只支援一般對戰；賽事請使用原有主辦端。');
     let roomCode;
-    do roomCode = code(2); while (rooms.has(roomCode) || tournaments.get(roomCode));
+    do roomCode = code(onlineRooms ? 8 : 2); while (rooms.has(roomCode) || tournaments.get(roomCode));
     if (msg.tournament) {
       let event;
       try { event = createTournament(msg.tournament); } catch (problem) { return error(socket, problem.message); }
@@ -269,7 +278,7 @@ function handle(socket, msg) {
   if (msg.type === 'join' && !socket.room) {
     const roomCode = String(msg.room).toUpperCase();
     let room = rooms.get(roomCode);
-    const record = tournaments.get(roomCode);
+    const record = onlineRooms ? undefined : tournaments.get(roomCode);
     if (!room && record) {
       if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
       room = makeTournamentRoom(record);

@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY index.html models.html login.html admin.html ./
+COPY index.html models.html product.html login.html admin.html ./
 COPY src ./src
 COPY scripts/server.mjs scripts/access.mjs scripts/tournament-store.mjs scripts/export-models.mjs ./scripts/
 RUN npm run build

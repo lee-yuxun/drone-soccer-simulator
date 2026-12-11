@@ -1,3 +1,4 @@
+import { mountDevice } from './device.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
@@ -109,6 +110,8 @@ const replay = makeReplay(view, () => {
   changeCamera(cameraBeforeReplay ?? initialCamera);
   cameraBeforeReplay = undefined;
 });
+
+mountDevice(document, () => localStorage);
 
 const lan = makeLan(state => {
   if (!state) {
