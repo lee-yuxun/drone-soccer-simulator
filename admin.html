@@ -10,7 +10,8 @@
 <body>
 <main class="shell">
   <section class="card">
-    <h1>帳號管理</h1>
+    <h1 id="access-admin-title">帳號管理</h1>
+    <p id="access-admin-release" hidden></p>
     <form id="access-admin-login" class="form-grid">
       <label>管理金鑰 <input name="key" type="password" required autocomplete="off"></label>
       <button class="primary" type="submit">開啟管理後台</button>
@@ -23,14 +24,16 @@
       <form id="access-account" class="form-grid">
         <label>主板編號 <input name="serial" required maxlength="64" autocapitalize="characters" spellcheck="false"></label>
         <label>方案 <select name="plan"><option value="trial">體驗版</option><option value="paid">收費版</option></select></label>
-        <label>重設試用剩餘分鐘 <input name="minutes" type="number" min="0" step="1" placeholder="留空保留原值"></label>
+        <label id="access-trial-minutes">重設試用剩餘分鐘 <input name="minutes" type="number" min="0" step="1" placeholder="留空保留原值"></label>
         <label><input name="enabled" type="checkbox" checked> 啟用帳號</label>
-        <label><input name="reset" type="checkbox"> 重新產生密碼</label>
+        <label><input name="reset" type="checkbox"> 重新產生登入碼</label>
+        <label id="access-rebind" hidden><input name="rebind" type="checkbox"> 解除原綁定並發新登入碼（供換機）</label>
+        <label id="access-target-release" hidden>建議更新到版本 <input name="release" maxlength="32" placeholder="例如 1.1.0，留空不提醒"></label>
         <button class="primary" type="submit">儲存帳號</button>
         <button id="access-new" type="button">新增帳號</button>
       </form>
       <div class="tournament-table">
-        <table><thead><tr><th scope="col">主板編號</th><th scope="col">方案</th><th scope="col">狀態</th><th scope="col">累計使用</th><th scope="col">試用剩餘</th></tr></thead><tbody id="access-accounts"></tbody></table>
+        <table><thead><tr><th scope="col">主板編號</th><th scope="col">方案</th><th id="access-state-heading" scope="col">狀態</th><th scope="col">累計使用</th><th scope="col">試用剩餘</th></tr></thead><tbody id="access-accounts"></tbody></table>
       </div>
     </section>
     <p id="access-status" role="status"></p>

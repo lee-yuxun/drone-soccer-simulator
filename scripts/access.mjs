@@ -3,10 +3,14 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const sessionCookie = 'drone_access';
+const deviceCookie = 'drone_installation';
+const deviceAge = 365 * 24 * 60 * 60;
+const trialBudget = 15 * 60 * 1000;
+const releasePattern = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$/;
 const leaseMs = 6000;
 const sessionMs = 12 * 60 * 60 * 1000;
 const digest = value => createHash('sha256').update(value).digest();
-const matches = (value, hash) => typeof value === 'string' && timingSafeEqual(digest(value), Buffer.from(hash, 'hex'));
+const matches = (value, hash) => typeof value === 'string' && typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash) && timingSafeEqual(digest(value), Buffer.from(hash, 'hex'));
 const serialNumber = value => typeof value === 'string' ? value.trim().toUpperCase() : '';
 const identifier = /^[A-Z0-9][A-Z0-9._-]{0,63}$/;
 
@@ -24,8 +28,9 @@ async function body(req) {
   return JSON.parse(raw);
 }
 
-export function createAccess({ path, adminToken, origin, secure, now = Date.now }) {
+export function createAccess({ path, adminToken, origin, secure, deviceLicenses = false, releaseVersion = '', now = Date.now }) {
   if (typeof adminToken !== 'string' || adminToken.length < 32) throw Error('SIM_ADMIN_TOKEN 至少需 32 個字元。');
+  if (deviceLicenses && releaseVersion && !releasePattern.test(releaseVersion)) throw Error('SIM_RELEASE_VERSION 格式錯誤。');
   const adminHash = digest(adminToken).toString('hex');
   let initial = [];
   try {
@@ -48,7 +53,14 @@ export function createAccess({ path, adminToken, origin, secure, now = Date.now 
   }
 
   function token(req) {
-    return req.headers.cookie?.match(/(?:^|;\s*)drone_access=([a-f0-9]{64})(?:;|$)/)?.[1];
+    const value = req.headers.cookie?.match(/(?:^|;\s*)drone_access=([a-f0-9]{64})(?:;|$)/)?.[1];
+    const claim = deviceLicenses && accounts.get(sessions.get(value)?.serial);
+    if (claim?.plan === 'paid' && !matches(installation(req), claim.installationHash)) return undefined;
+    return value;
+  }
+
+  function installation(req) {
+    return req.headers.cookie?.match(/(?:^|;\s*)drone_installation=([a-f0-9]{64})(?:;|$)/)?.[1];
   }
 
   function current(value) {
@@ -72,11 +84,17 @@ export function createAccess({ path, adminToken, origin, secure, now = Date.now 
     const validMs = Math.max(0, session.until - now());
     return { serial: account.serial, plan: account.plan, validMs,
       usedSeconds: Math.floor((account.usedMs - validMs) / 1000),
-      remainingSeconds: account.plan === 'trial' ? Math.ceil((account.trialMs + validMs) / 1000) : null };
+      remainingSeconds: account.plan === 'trial' ? Math.ceil((account.trialMs + validMs) / 1000) : null,
+      ...(deviceLicenses ? { bound: account.plan === 'paid' && Boolean(account.installationHash),
+        installedRelease: releaseVersion, recommendedRelease: account.plan === 'paid' ? account.recommendedRelease ?? '' : '' } : {}) };
   }
 
   function cookie(value, age) {
-    return { 'Set-Cookie': sessionCookie + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (secure ? '; Secure' : '') };
+    return { 'Set-Cookie': cookieValue(sessionCookie, value, age) };
+  }
+
+  function cookieValue(name, value, age) {
+    return name + '=' + value + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' + age + (secure ? '; Secure' : '');
   }
 
   function limited(req) {
@@ -98,11 +116,12 @@ export function createAccess({ path, adminToken, origin, secure, now = Date.now 
   }
 
   function list() {
-    return [...accounts.values()].map(({ serial, plan, enabled, trialMs, usedMs }) => {
+    return [...accounts.values()].map(({ serial, plan, enabled, trialMs, usedMs, installationHash, recommendedRelease }) => {
       const [, session] = sessionsFor(serial)[0] ?? [];
       const activeMs = Math.max(0, (session?.until ?? 0) - now());
       return { serial, plan, enabled, trialSeconds: Math.ceil((trialMs + (plan === 'trial' ? activeMs : 0)) / 1000),
-        usedSeconds: Math.floor((usedMs - activeMs) / 1000) };
+        usedSeconds: Math.floor((usedMs - activeMs) / 1000),
+        ...(deviceLicenses ? { bound: Boolean(installationHash), recommendedRelease: recommendedRelease ?? '' } : {}) };
     }).sort((left, right) => left.serial.localeCompare(right.serial));
   }
 
@@ -127,38 +146,60 @@ export function createAccess({ path, adminToken, origin, secure, now = Date.now 
         if (!matches(req.headers.authorization?.slice(7), adminHash) || !req.headers.authorization.startsWith('Bearer ')) {
           return json(res, 401, { error: '管理金鑰錯誤。' });
         }
-        if (req.method === 'GET') return json(res, 200, { accounts: list() });
+        if (req.method === 'GET') return json(res, 200, { accounts: list(), deviceLicenses, releaseVersion });
         if (req.method === 'POST') {
           const patch = await body(req);
           const serial = serialNumber(patch?.serial);
           const existing = accounts.get(serial);
-          if (!identifier.test(serial) || !['trial', 'paid'].includes(patch.plan) || typeof patch.enabled !== 'boolean' ||
-              !(patch.trialMinutes === null && existing ||
-                Number.isSafeInteger(patch.trialMinutes) && patch.trialMinutes >= 0 && Number.isSafeInteger(patch.trialMinutes * 60000))) {
-            return json(res, 400, { error: '請確認主板編號、方案及試用分鐘數。' });
+          const validMinutes = deviceLicenses
+            ? patch?.trialMinutes === null
+            : patch?.trialMinutes === null && existing ||
+              Number.isSafeInteger(patch?.trialMinutes) && patch.trialMinutes >= 0 && Number.isSafeInteger(patch.trialMinutes * 60000);
+          const recommendedRelease = patch?.recommendedRelease;
+          if (!identifier.test(serial) || !['trial', 'paid'].includes(patch?.plan) || typeof patch.enabled !== 'boolean' ||
+              !validMinutes || (deviceLicenses && !(recommendedRelease === '' ||
+              typeof recommendedRelease === 'string' && releasePattern.test(recommendedRelease)))) {
+            return json(res, 400, { error: '請確認主機編號、方案及版本。' });
           }
-          const password = !existing || patch.resetPassword === true ? randomBytes(18).toString('base64url') : undefined;
+          const relocate = deviceLicenses && patch.rebind === true;
+          const password = !existing || relocate || patch.resetPassword === true ? randomBytes(18).toString('base64url') : undefined;
           save({ serial, plan: patch.plan, enabled: patch.enabled,
-            trialMs: patch.trialMinutes === null ? existing.trialMs : patch.trialMinutes * 60000,
-            usedMs: existing?.usedMs ?? 0, passwordHash: password ? digest(password).toString('hex') : existing.passwordHash });
-          revoke(serial);
+            trialMs: deviceLicenses ? Math.min(trialBudget, existing?.trialMs ?? trialBudget) :
+              patch.trialMinutes === null ? existing.trialMs : patch.trialMinutes * 60000,
+            usedMs: existing?.usedMs ?? 0, passwordHash: password ? digest(password).toString('hex') : existing.passwordHash,
+            ...(deviceLicenses ? { installationHash: relocate ? null : existing?.installationHash ?? null, recommendedRelease } : {}) });
+          if (!deviceLicenses || password || existing?.plan !== patch.plan || existing?.enabled !== patch.enabled) revoke(serial);
           return json(res, 200, { accounts: list(), password });
         }
       }
       if (route === '/api/access/login' && req.method === 'POST') {
         const { serial, password } = await body(req);
-        const account = accounts.get(serialNumber(serial));
+        let account = accounts.get(serialNumber(serial));
         if (!account?.enabled || !matches(password, account.passwordHash)) {
           if (limited(req)) return json(res, 429, { error: '嘗試次數過多，請稍後再試。' });
           return json(res, 401, { error: '主板編號或密碼錯誤，或帳號已停用。' });
         }
         if (account.plan === 'trial' && !account.trialMs) return json(res, 403, { error: '體驗時數已用完，請聯絡管理員。' });
+        let install;
+        if (deviceLicenses && account.plan === 'paid') {
+          const claimed = installation(req);
+          if (account.installationHash && !matches(claimed, account.installationHash)) {
+            return json(res, 409, { error: '此主機授權已綁定另一個瀏覽器。換機或清除網站資料後，請聯絡管理員換綁。' });
+          }
+          install = claimed ?? randomBytes(32).toString('hex');
+          if (!account.installationHash) {
+            account = { ...account, installationHash: digest(install).toString('hex') };
+            save(account);
+          }
+        }
         revoke(account.serial);
         const value = randomBytes(32).toString('hex');
         const session = { serial: account.serial, expires: now() + sessionMs, until: 0 };
         renew(session, account);
         sessions.set(value, session);
-        return json(res, 200, status(session, accounts.get(account.serial)), cookie(value, sessionMs / 1000));
+        const headers = cookie(value, sessionMs / 1000);
+        if (install) headers['Set-Cookie'] = [headers['Set-Cookie'], cookieValue(deviceCookie, install, deviceAge)];
+        return json(res, 200, status(session, accounts.get(account.serial)), headers);
       }
       if (route === '/api/access/logout' && req.method === 'POST') {
         sessions.delete(token(req));

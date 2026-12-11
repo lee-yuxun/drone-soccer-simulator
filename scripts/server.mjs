@@ -24,6 +24,8 @@ const hostingOrigin = process.env.RENDER_EXTERNAL_URL || (process.env.RAILWAY_PU
 const originValue = process.env.SIM_PUBLIC_ORIGIN || (process.env.SIM_ONLINE_ROOMS === '1' ? hostingOrigin : '');
 const publicOrigin = originValue && new URL(originValue);
 const managed = process.env.SIM_ADMIN_TOKEN !== undefined;
+const deviceLicenses = process.env.SIM_DEVICE_LICENSES === '1';
+if (deviceLicenses && !managed) throw Error('開啟主機授權時需要設定 SIM_ADMIN_TOKEN。');
 const onlineRooms = process.env.SIM_ONLINE_ROOMS === '1';
 if (onlineRooms && (lan || managed || !publicOrigin || publicOrigin.protocol !== 'https:' ||
     publicOrigin.href !== publicOrigin.origin + '/')) {
@@ -49,7 +51,7 @@ const maxRoomMembers = integerSetting('SIM_MAX_ROOM_MEMBERS', onlineRooms ? 12 :
 const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', onlineRooms ? 60 : 0, 0, 3600);
 
 const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
-  secure: Boolean(publicOrigin), path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
+  secure: Boolean(publicOrigin), deviceLicenses, releaseVersion: process.env.SIM_RELEASE_VERSION, path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
 const files = /.(?:html|js|css|glb)$/;
@@ -84,6 +86,7 @@ const server = createServer(async (req, res) => {
         return await access.route(req, res, path);
       }
       if (!['/login.html', '/admin.html', '/src/sim/access-ui.js', '/src/sim/style.css'].includes(path) &&
+          !(deviceLicenses && path === '/product.html') &&
           !access.canLoad(access.token(req))) {
         if (path === '/' || path === '/index.html' || path === '/models.html') {
           return res.writeHead(303, { Location: '/login.html?' + new URLSearchParams({ next: path + url.search }) }).end();
@@ -141,8 +144,9 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
-    if ((access || onlineRooms) && ['/index.html', '/models.html'].includes(route)) {
-      const html = (await readFile(file, 'utf8')).replace('<body>', onlineRooms ? '<body data-online-rooms>' : '<body data-managed>');
+    if (((access || onlineRooms) && ['/index.html', '/models.html'].includes(route)) ||
+        (deviceLicenses && (authPage || route === '/product.html'))) {
+      const html = (await readFile(file, 'utf8')).replace('<body>', onlineRooms ? '<body data-online-rooms>' : deviceLicenses ? '<body data-managed data-device-licenses>' : '<body data-managed>');
       res.writeHead(200, { 'Content-Type': types['.html'], 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? undefined : html);
     }

@@ -13,10 +13,10 @@
     <h1>足球無人機模擬器</h1>
     <form id="access-login" class="form-grid">
       <label>主板編號 <input name="serial" required maxlength="64" autocomplete="username" autocapitalize="characters" spellcheck="false"></label>
-      <label>密碼 <input name="password" required type="password" autocomplete="current-password"></label>
+      <label><span id="access-password-label">密碼</span> <input name="password" required type="password" autocomplete="current-password"></label>
       <button class="primary" type="submit">登入模擬器</button>
     </form>
-    <p>請向管理員取得密碼或續用授權。</p>
+    <p id="access-login-help">請向管理員取得密碼或續用授權。</p>
     <p id="access-status" role="status"></p>
   </section>
 </main>

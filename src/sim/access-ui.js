@@ -18,9 +18,14 @@ async function data(response) {
 const duration = seconds => Math.floor(seconds / 3600) + ':' +
   String(Math.floor(seconds / 60) % 60).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
 const planLabel = plan => plan === 'paid' ? '收費版' : '體驗版';
+const licensedBuild = document.body.hasAttribute('data-device-licenses');
 const message = text => { $('access-status').textContent = text; };
 
 if ($('access-login')) {
+  if (licensedBuild) {
+    $('access-password-label').textContent = '登入碼';
+    $('access-login-help').textContent = '向管理員取得主機編號及登入碼。未綁定版可累計試玩 15 分鐘；正式授權首次登入後綁定目前瀏覽器。換機或清除資料後請聯絡管理員。';
+  }
   if (new URLSearchParams(location.search).has('expired')) message('登入已結束或體驗時間已用完。');
   $('access-login').onsubmit = async event => {
     event.preventDefault();
@@ -38,6 +43,14 @@ if ($('access-admin-login')) {
   let key;
   const accountForm = $('access-account');
   const fields = accountForm.elements;
+  if (licensedBuild) {
+    $('access-admin-title').textContent = '主機授權管理';
+    $('access-trial-minutes').hidden = true;
+    $('access-rebind').hidden = false;
+    $('access-target-release').hidden = false;
+    $('access-state-heading').textContent = '狀態／綁定／更新';
+    $('access-new').textContent = '新增主機';
+  }
   function render(accounts) {
     $('access-accounts').replaceChildren(...accounts.map(account => {
       const row = document.createElement('tr');
@@ -50,9 +63,14 @@ if ($('access-admin-login')) {
         fields.minutes.value = '';
         fields.enabled.checked = account.enabled;
         fields.reset.checked = false;
+        fields.rebind.checked = false;
+        fields.release.value = account.recommendedRelease ?? '';
         message('正在編輯 ' + account.serial);
       };
-      for (const value of [id, planLabel(account.plan), account.enabled ? '啟用' : '停用',
+      const state = (account.enabled ? '啟用' : '停用') + (licensedBuild ?
+        ' · ' + (account.bound ? '已綁定' : '未綁定') +
+          (account.recommendedRelease ? ' · 建議 ' + account.recommendedRelease : '') : '');
+      for (const value of [id, planLabel(account.plan), state,
         duration(account.usedSeconds), account.plan === 'trial' ? duration(account.trialSeconds) : '不限']) {
         const cell = document.createElement('td');
         cell.append(value);
@@ -71,6 +89,10 @@ if ($('access-admin-login')) {
       key = candidate;
       form.hidden = true;
       $('access-admin').hidden = false;
+      if (licensedBuild) {
+        $('access-admin-release').hidden = false;
+        $('access-admin-release').textContent = '目前部署版本：' + (result.releaseVersion || '未指定');
+      }
       message('');
       render(result.accounts);
     } catch (problem) { message(problem.message); }
@@ -92,6 +114,7 @@ if ($('access-admin-login')) {
     accountForm.reset();
     $('access-accounts').replaceChildren();
     $('access-admin').hidden = true;
+    $('access-admin-release').hidden = true;
     $('access-admin-login').hidden = false;
     message('');
   };
@@ -100,13 +123,15 @@ if ($('access-admin-login')) {
     event.preventDefault();
     try {
       const result = await data(await call('/api/admin/accounts', { serial: fields.serial.value, plan: fields.plan.value,
-        trialMinutes: fields.minutes.value === '' ? null : Number(fields.minutes.value),
-        enabled: fields.enabled.checked, resetPassword: fields.reset.checked }, key));
+        trialMinutes: licensedBuild || fields.minutes.value === '' ? null : Number(fields.minutes.value),
+        enabled: fields.enabled.checked, resetPassword: fields.reset.checked,
+        ...(licensedBuild ? { rebind: fields.rebind.checked, recommendedRelease: fields.release.value.trim() } : {}) }, key));
       const saved = result.accounts.find(account => account.serial === fields.serial.value.trim().toUpperCase());
       fields.minutes.value = '';
       fields.reset.checked = false;
+      fields.rebind.checked = false;
       render(result.accounts);
-      message(saved.serial + ' 已儲存。' + (result.password ? ' 請將這組密碼交給使用者。密碼只顯示這一次。 ' + result.password : ''));
+      message(saved.serial + ' 已儲存。' + (result.password ? ' 請將這組登入碼交給使用者。登入碼只顯示這一次。 ' + result.password : ''));
     } catch (problem) { message(problem.message); }
   };
 }
@@ -116,6 +141,7 @@ export async function startAccess() {
   let deadline = performance.now() + 6000;
   let request;
   const label = $('access-player');
+  const updateNotice = $('access-update-notice');
   const redirect = () => {
     location.replace('/login.html?' + new URLSearchParams({ expired: '1', next: location.pathname + location.search }));
   };
@@ -128,9 +154,18 @@ export async function startAccess() {
         if (response.status === 401 || response.status === 403) { redirect(); return; }
         const state = await data(response);
         deadline = sentAt + state.validMs;
+        if (updateNotice) {
+          const version = state.installedRelease ? '目前版本 ' + state.installedRelease + '。' : '';
+          const needed = state.bound && state.recommendedRelease && state.recommendedRelease !== state.installedRelease;
+          const note = needed ? version + '管理員建議更新至 ' + state.recommendedRelease +
+            '。新版部署後重新開啟此頁即可更新；如未變更，請聯絡管理員。' : '';
+          if (note !== updateNotice.textContent) updateNotice.textContent = note;
+          updateNotice.hidden = !needed;
+        }
         if (label) {
           label.hidden = false;
-          label.textContent = state.serial + ' · ' + planLabel(state.plan) +
+          label.textContent = state.serial + ' · ' + (licensedBuild ?
+            state.bound ? '主機已綁定' : '未綁定試玩' : planLabel(state.plan)) +
             (state.remainingSeconds === null ? '' : ' · 剩餘 ' + duration(state.remainingSeconds)) + ' · 登出';
           label.onclick = async () => {
             try {

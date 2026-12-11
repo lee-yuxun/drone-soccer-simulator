@@ -111,7 +111,11 @@ const replay = makeReplay(view, () => {
   cameraBeforeReplay = undefined;
 });
 
-mountDevice(document, () => localStorage);
+if (document.body.hasAttribute('data-device-licenses')) {
+  $('device-button').hidden = true; // Sales binding is shown in the authorized host status instead.
+} else {
+  mountDevice(document, () => localStorage);
+}
 
 const lan = makeLan(state => {
   if (!state) {
