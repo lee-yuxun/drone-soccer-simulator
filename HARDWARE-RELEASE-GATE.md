@@ -12,5 +12,5 @@
 ## 相容性與驗收順序
 
 1. 建議先驗 Windows／TPM 與 Apple Silicon Mac，先各做一種原生驗證程式，再接共用授權後端。平台能力參考 [Microsoft TPM 金鑰證明](https://learn.microsoft.com/en-us/windows-server/identity/ad-ds/manage/component-updates/tpm-key-attestation)與 [Apple Secure Enclave](https://developer.apple.com/documentation/Security/protecting-keys-with-the-secure-enclave?changes=latest_minor)。硬體支援與後端能確認來源是兩回事，兩者都通過才列為支援。
-2. Windows、Mac 的正式支援型號與瀏覽器清單目前待實測，不應對外公布為已支援。Linux 或其他平台可後續接入，但必須通過同樣的驗證與售後測試。
+2. Windows、Mac 的正式支援型號與瀏覽器清單目前待實測，不應對外公布為已支援。校管 Chromebook 的驗證條件見 [Chromebook 與設備核准手冊](CHROMEBOOK-DEVICE-MANAGEMENT.md)。個人 Chromebook、ChromeOS Flex、Linux 或其他平台不可在驗證前開通正式授權。
 3. 每平台至少需要一台實機和另一台作為對照：同機兩個支援瀏覽器能開啟；另一台沒有付費權限；舊授權撤銷後不能連線；新版維持已售授權；授權檔還原後不會誤綁。若驗證服務出問題，應顯示原因，不把連線失敗當成不相容。
