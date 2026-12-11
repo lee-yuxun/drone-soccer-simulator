@@ -13,6 +13,7 @@ test('an HTTPS proxy can host an anonymous one-click room and a guest can join',
   const origin = 'https://soccer.example.test';
   const env = { PATH: process.env.PATH, SIM_PORT: '0', SIM_PUBLIC_ORIGIN: origin,
     SIM_ALLOWED_ORIGINS: 'https://pages.example.test', SIM_ONLINE_ROOMS: '1',
+    SIM_MAX_ACTIVE_MATCHES: '1', SIM_MAX_ROOMS: '2', SIM_MAX_ROOM_MEMBERS: '6', SIM_MAX_CONNECTIONS: '8',
     SIM_TOURNAMENT_FILE: join(directory, 'events.json') };
   const server = spawn(process.execPath, ['scripts/server.mjs'], { env });
   const clients = [];
@@ -73,4 +74,24 @@ test('an HTTPS proxy can host an anonymous one-click room and a guest can join',
   assert.notEqual(joined.id, created.id);
   const other = await open(origin);
   assert.match((await request(other, { type: 'create', tournament: {} }, 'error')).message, /一般對戰/);
+  await request(other, { type: 'create', size: 3, competitive: true }, 'lobby');
+  await request(host, { type: 'ready' }, 'lobby');
+  assert.equal((await request(host, { type: 'start' }, 'lobby')).running, true);
+  await request(other, { type: 'ready' }, 'lobby');
+  assert.equal((await request(other, { type: 'start' }, 'error')).code, 'match-capacity');
+  const extra = await open(origin);
+  assert.equal((await request(extra, { type: 'create', competitive: true }, 'error')).code, 'room-capacity');
+  const spectators = await Promise.all(Array.from({ length: 4 }, () => open(origin)));
+  for (const peer of spectators) await request(peer, { type: 'join', room: created.room }, 'joined');
+  const refused = new WebSocket('ws://' + local + '/room', { origin, headers });
+  clients.push(refused);
+  const status = await new Promise((resolve, reject) => {
+    refused.once('error', reject);
+    refused.once('unexpected-response', (request, response) => {
+      response.resume(); resolve(response.statusCode);
+    });
+    refused.once('open', () => reject(Error('Unexpected connection over cap')));
+  });
+  refused.on('error', () => {});
+  assert.equal(status, 503);
 });

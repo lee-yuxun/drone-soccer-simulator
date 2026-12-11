@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import { spawn } from 'node:child_process';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import qrcode from 'qrcode-generator';
 import { WebSocket, WebSocketServer } from 'ws';
 import { doAction, gameCreate, snapshot, tickGame } from '../src/sim/game.js';
@@ -32,6 +33,21 @@ if (managed && (publicOrigin ? publicOrigin.protocol !== 'https:' || publicOrigi
     !['127.0.0.1', 'localhost', '::1'].includes(host))) {
   throw Error('公開的帳號服務必須設定 SIM_PUBLIC_ORIGIN=https://你的網域，並以 HTTPS 代理轉送。');
 }
+function integerSetting(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < min || value > max) {
+    throw Error(name + ' must be an integer from ' + min + ' to ' + max);
+  }
+  return value;
+}
+const maxRooms = integerSetting('SIM_MAX_ROOMS', onlineRooms ? 10 : 30, 1, 100);
+const maxMatches = integerSetting('SIM_MAX_ACTIVE_MATCHES', onlineRooms ? Math.min(5, maxRooms) : maxRooms, 1, maxRooms);
+const maxSockets = integerSetting('SIM_MAX_CONNECTIONS', onlineRooms ? 80 : 200, 6, 500);
+const maxRoomMembers = integerSetting('SIM_MAX_ROOM_MEMBERS', onlineRooms ? 12 : 20, 6, 20);
+const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', onlineRooms ? 60 : 0, 0, 3600);
+
 const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
   secure: Boolean(publicOrigin), path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
@@ -145,8 +161,39 @@ const server = createServer(async (req, res) => {
   }
 });
 
-const sockets = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+// State packets contain repeated field/aircraft keys. On the hosted service compress
+// snapshots for browsers that negotiate it, but keep compression contexts short-lived.
+const compressState = process.env.SIM_COMPRESS_STATE === '1';
+const sockets = new WebSocketServer({ noServer: true, maxPayload: 8192,
+  perMessageDeflate: compressState && {
+    threshold: 1024, concurrencyLimit: 12, serverNoContextTakeover: true, clientNoContextTakeover: true,
+    zlibDeflateOptions: { level: 1 },
+  },
+});
 const rooms = new Map();
+const runningMatches = () => [...rooms.values()].filter(room => room.game && room.game.phase !== 'finished').length;
+const counts = { roomsRejected: 0, matchesRejected: 0, connectionsRejected: 0, fullRoomsRejected: 0,
+  stateFrames: 0, stateBytes: 0, slowFramesSkipped: 0 };
+if (metricsSeconds) {
+  const delays = monitorEventLoopDelay({ resolution: 20 });
+  delays.enable();
+  let windowStart = performance.now(), cpuStart = process.cpuUsage();
+  setInterval(() => {
+    const time = performance.now(), cpu = process.cpuUsage(cpuStart);
+    if (rooms.size || sockets.clients.size || Object.values(counts).some(Boolean)) {
+      console.log(JSON.stringify({ event: 'room-capacity', seconds: Math.round((time - windowStart) / 100) / 10,
+        rooms: rooms.size, activeMatches: runningMatches(), connections: sockets.clients.size,
+        limits: { maxRooms, maxMatches, maxSockets, maxRoomMembers },
+        eventLoopP95Ms: Math.round(delays.percentile(95) / 1e5) / 10,
+        rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+        oneCpuPercent: Math.round((cpu.user + cpu.system) / Math.max(1, time - windowStart) / 10),
+        ...counts }));
+    }
+    windowStart = time; cpuStart = process.cpuUsage();
+    delays.reset();
+    for (const key of Object.keys(counts)) counts[key] = 0;
+  }, metricsSeconds * 1000).unref();
+}
 const code = length => randomBytes(length).toString('hex').toUpperCase();
 const send = (socket, value) => {
   if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 512_000) socket.send(JSON.stringify(value));
@@ -164,7 +211,7 @@ function roomListing(room) {
   const running = Boolean(room.game && room.game.phase !== 'finished');
   const closed = Boolean(room.record && room.nextFixture === null);
   const openSeats = room.brushSeconds ? 0 : room.size * 2 - seats.filter(member => member.team !== null).length;
-  const roomAvailable = seats.length < 20;
+  const roomAvailable = seats.length < maxRoomMembers;
   return {
     code: room.code, title: room.record?.event.title ?? '', size: room.size, competitive: room.competitive,
     online, openSeats, ...(room.brushSeconds ? { brushSeconds: room.brushSeconds } : {}),
@@ -187,11 +234,16 @@ server.on('upgrade', (req, socket, head) => {
   const origin = req.headers.origin;
   const sameOrigin = !origin || origin === 'http://' + req.headers.host || origin === 'https://' + req.headers.host;
   const accessToken = access?.token(req);
-  if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) || sockets.clients.size >= 200 ||
+  if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) ||
       onlineRooms && (req.headers.host !== publicOrigin.host || !origin || origin !== publicOrigin.origin && !allowedOrigins.has(origin)) ||
       access && (!sameOrigin || publicOrigin && req.headers.host !== publicOrigin.host || !access.valid(accessToken))) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.end();
+    return;
+  }
+  if (sockets.clients.size >= maxSockets) {
+    counts.connectionsRejected++;
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 15\r\nConnection: close\r\n\r\n');
     return;
   }
   sockets.handleUpgrade(req, socket, head, ws => {
@@ -208,7 +260,10 @@ function addPlayer(socket, room, token, initialSeat = {}) {
     restored = { id: organizer.id, token, team: null, role: null, ready: false };
   }
   if (token && !restored) return error(socket, '席位保留時間已過，請重新加入。', 'seat-expired');
-  if (!restored && room.members.size >= 20) return error(socket, '房間已滿。');
+  if (!restored && room.members.size >= maxRoomMembers) {
+    counts.fullRoomsRejected++;
+    return error(socket, '此房間人數已滿。請等空位或請房主另開房間。', 'room-full');
+  }
   const id = restored?.id ?? 'P-' + code(3);
   const member = restored ?? { id, token: code(16), team: null, role: null, ready: false, ...initialSeat };
   const oldSocket = member.socket;
@@ -239,6 +294,7 @@ function leave(socket, deliberate) {
     if (drone && room.game.soloBrush) drone.armed = false;
     else if (drone) { drone.ai = true; drone.active = true; }
   }
+  if (deliberate && !room.record && room.members.size === 0) { rooms.delete(room.code); return; }
   if (!room.record && room.hostId === player.id) {
     room.hostId = [...room.members.values()].find(member => member.socket)?.id ?? null;
   }
@@ -255,7 +311,10 @@ function limitedSettings(raw) {
 function handle(socket, msg) {
   if (msg.type === 'ping') return send(socket, { type: 'pong', now: msg.now });
   if (msg.type === 'create' && !socket.room) {
-    if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
+    if (rooms.size >= maxRooms) {
+      counts.roomsRejected++;
+      return error(socket, '房間數量已滿，請稍後重試。', 'room-capacity');
+    }
     if (onlineRooms && msg.tournament) return error(socket, '公開房間只支援一般對戰；賽事請使用原有主辦端。');
     let roomCode;
     do roomCode = code(onlineRooms ? 8 : 2); while (rooms.has(roomCode) || tournaments.get(roomCode));
@@ -282,7 +341,10 @@ function handle(socket, msg) {
     let room = rooms.get(roomCode);
     const record = onlineRooms ? undefined : tournaments.get(roomCode);
     if (!room && record) {
-      if (rooms.size >= 30) return error(socket, '房間數量已滿，請稍後重試。');
+      if (rooms.size >= maxRooms) {
+        counts.roomsRejected++;
+        return error(socket, '房間數量已滿，請稍後重試。', 'room-capacity');
+      }
       room = makeTournamentRoom(record);
       rooms.set(room.code, room);
     }
@@ -360,6 +422,10 @@ function handle(socket, msg) {
         return error(socket, '3 對 3 對戰需六名線上飛手就位。');
       }
       if (!roster.length || roster.some(member => !member.ready)) return error(socket, '至少一名飛手入席，且所有已入席的線上飛手都須準備。');
+      if (runningMatches() >= maxMatches) {
+        counts.matchesRejected++;
+        return error(socket, '同時開賽已達上限。可留在房間，等其他比賽結束再開始。', 'match-capacity');
+      }
       const profileId = Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;
       const setSeconds = [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
@@ -516,15 +582,19 @@ setInterval(() => {
     const finished = room.game.phase === 'finished';
     let wire;
     let backlogLimit;
+    let wireBytes;
     for (const { socket } of room.members.values()) {
       if (socket?.readyState !== WebSocket.OPEN || finished && socket.finishedState === room.game.id) continue;
       if (!wire) {
         wire = JSON.stringify({ type: 'state', state: snapshot(room.game) });
-        backlogLimit = Math.max(8192, Buffer.byteLength(wire) * 2);
+        wireBytes = Buffer.byteLength(wire);
+        backlogLimit = Math.max(8192, wireBytes * 2);
       }
       // A newer state replaces skipped updates for a slow client.
-      if (socket.bufferedAmount >= backlogLimit) continue;
-      socket.send(wire);
+      if (socket.bufferedAmount >= backlogLimit) { counts.slowFramesSkipped++; continue; }
+      socket.send(wire, { compress: compressState });
+      counts.stateFrames++;
+      counts.stateBytes += wireBytes;
       if (finished) socket.finishedState = room.game.id;
     }
   }
