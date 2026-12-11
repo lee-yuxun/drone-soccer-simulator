@@ -19,7 +19,8 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const port = Number(process.env.SIM_PORT ?? process.env.PORT ?? 8766);
 const lan = process.argv.includes('--lan');
 const host = process.env.SIM_HOST ?? (lan ? '0.0.0.0' : '127.0.0.1');
-const publicOrigin = process.env.SIM_PUBLIC_ORIGIN && new URL(process.env.SIM_PUBLIC_ORIGIN);
+const originValue = process.env.SIM_PUBLIC_ORIGIN || (process.env.SIM_ONLINE_ROOMS === '1' ? process.env.RENDER_EXTERNAL_URL : '');
+const publicOrigin = originValue && new URL(originValue);
 const managed = process.env.SIM_ADMIN_TOKEN !== undefined;
 const onlineRooms = process.env.SIM_ONLINE_ROOMS === '1';
 if (onlineRooms && (lan || managed || !publicOrigin || publicOrigin.protocol !== 'https:' ||
