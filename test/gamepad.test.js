@@ -35,3 +35,15 @@ test('Mode 1 moves throttle to the right stick without changing yaw or roll', ()
   assert.equal(padInstruction(1, 1), '右搖桿向上');
   assert.equal(padInstruction(3, 1), '左搖桿向上');
 });
+
+import { padCommands, padPressEdges } from '../src/sim/gamepad.js';
+test('nonstandard buttons can arm and use each game item without holding repeats or activation on hotplug',()=>{
+ const pad={ mapping:'',buttons:Array(8).fill({pressed:false}) };
+ assert.deepEqual(padCommands(pad),[]);
+ assert.deepEqual(padCommands(pad,{arm:4,shield:5,burst:6,pulse:7}),[['arm',4],['shield',5],['burst',6],['pulse',7]]);
+ assert.deepEqual(padCommands({...pad,mapping:'standard'},{arm:4,shield:7}),[['arm',4],['turtle',1],['stop',3],['shield',7]]);
+ assert.deepEqual(padPressEdges([false,false],[false,true],false),[1]);
+ assert.deepEqual(padPressEdges([false,true],[false,true],false),[]);
+ assert.deepEqual(padPressEdges([false,false],[false,true],true),[]);
+ assert.deepEqual(padPressEdges([],[false,true],false),[]);
+});

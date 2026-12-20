@@ -25,7 +25,7 @@ export function gameCreate(options = {}) {
   const practice = mode === 'training' ? options.drill ?? levels[clamp(level - 1, 0, levels.length - 1)] : null;
   const match = mode === 'brush' || mode === 'match' || mode === 'lan';
   const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : mode === 'brush' ? 60 : 0;
-  const duelBrush = mode === 'match' && brushSeconds > 0 && settings?.duelBrush === true;
+  const duelBrush = (mode === 'match' || mode === 'brush') && brushSeconds > 0 && settings?.duelBrush === true;
   const soloBrush = brushSeconds > 0 && !duelBrush;
   const goals = standardGoals(field.length);
   const teamSize = brushSeconds ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
@@ -34,7 +34,7 @@ export function gameCreate(options = {}) {
     pilotRole: !brushSeconds && pilotRole === 'defender' ? 'defender' : 'striker',
     matchKind: duelBrush ? 'versus' : !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
     field: practice?.field ?? { ...field, height: settings?.height === 4 && !profile.manual ? 4 : field.height },
-    goals: practice?.goals ?? (soloBrush ? goals.filter(goal => goal.direction > 0) : goals),
+    goals: mode === 'relay' ? [] : practice?.goals ?? (soloBrush ? goals.filter(goal => goal.direction > 0) : goals),
     goalMotion: {},
     controls: { ...controlDefaults, ...controls }, manual: match && profile.manual,
     brushSeconds, soloBrush, duelBrush,
@@ -62,6 +62,10 @@ export function gameCreate(options = {}) {
 }
 
 function createRoster(game, roster) {
+  if (game.mode === 'relay') return [
+    droneAt({id:game.pilotId,x:-1.45}),
+    ...(game.options.relaySolo ? [] : [droneAt({id:secondPilotId,team:1,x:1.45,yaw:Math.PI})]),
+  ];
   if (game.brushSeconds) {
     const distance = game.field.length / 2 - takeoffArea.depth * .79;
     const pilot = droneAt({ id: game.pilotId, x: -distance });
@@ -370,7 +374,7 @@ export function tickGame(game, inputs = {}, dt = STEP) {
     boundDrone(drone, game.field, game.controls.bounce);
     if (game.match && wasHome !== inHome(drone)) emit(game, 'half', { player: drone.id, home: !wasHome });
   }
-  if (!game.duelBrush) for (const [i, a] of live.entries()) {
+  if (!game.duelBrush && game.mode !== 'relay') for (const [i, a] of live.entries()) {
     for (const b of live.slice(i + 1)) {
       collideDrones(a, b, game.controls.bounce);
       if (game.training && a.id === game.pilotId && a.nextContacts.has(b.id) &&

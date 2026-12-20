@@ -1,3 +1,4 @@
+import { RELAY_RADIUS } from './gate-relay.js';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -53,11 +54,12 @@ function addFilteredNet(arena, dimensions) {
     mesh.position.set(...position);
     mesh.rotation.set(pitch, yaw, 0);
     net.add(mesh);
+    return mesh;
   }
 
   for (const side of [-1, 1]) {
     face(span, height, [0, height / 2 + tubeRadius, side * depth / 2]);
-    face(depth, height, [side * span / 2, height / 2 + tubeRadius, 0], Math.PI / 2);
+    face(depth, height, [side * span / 2, height / 2 + tubeRadius, 0], Math.PI / 2).name='End net '+side;
   }
   face(span, depth, [0, height + tubeRadius, 0], 0, -Math.PI / 2);
 }
@@ -94,23 +96,39 @@ export function pilotSidelinePose(field, aspect = 1) {
   return { eye: vector(0, eyeHeight, halfWidth + clearance), target: vector(0, eyeHeight, 0) };
 }
 
-export const HOME_GOAL_FOV = 54;
+export const HOME_GOAL_FOV = 92;
+export const homeGoalFov = aspect => T.MathUtils.lerp(116, HOME_GOAL_FOV,
+  T.MathUtils.smoothstep(aspect, .24, .69));
+const homeRimHeight = field => Math.min(field.height - .1, arenaDimensions.goalCenterHeight);
+const homeRimRadius = arenaDimensions.goalOuterDiameter / 2;
+const homeRearEye = (field, clearance) => Math.max(.10, homeRimHeight(field) - clearance);
+
+// Place the virtual pilot on the centreline just outside the end net,
+// with a wide lens so takeoff space is visible below the enlarged home rim.
 export function homeGoalPose(field, team = 0, aspect = 1) {
   const side = team === 1 ? 1 : -1;
+  const netX = field.length / 2 + (field.tubeDiameter ?? arenaDimensions.tubeDiameter) / 2;
+  return homeGoalTrackingPose({ eye: vector(side * (netX + .045), 0, 0), aspect }, field, null);
+}
+
+export function homeGoalTrackingPose({ eye: anchor, aspect = 1 }, field, dronePosition) {
+  const side = Math.sign(anchor.x) || -1;
   const baseline = field.length / 2;
-  const eyeHeight = Math.min(field.height * .76, 2.4);
-  const floorInset = .56;
-  const halfV = Math.tan(T.MathUtils.degToRad(HOME_GOAL_FOV / 2));
-  const halfH = halfV * Math.max(.24, aspect);
-  const nearHalfWidth = Math.min(.68, field.width / 2);
-  // Fit the near floor strip and the field beyond it, even in a narrow split-screen pane.
-  const back = Math.max(3.1, field.width * .51, nearHalfWidth / (.72 * halfH),
-    field.width / 2 / (.72 * halfH) - field.length * .88);
-  const low = Math.atan2(-eyeHeight, back + floorInset);
-  const high = Math.atan2(field.height - .18 - eyeHeight, back + 1);
-  const tilt = (low + high) / 2;
-  return { eye: vector(side * (baseline + back), eyeHeight, 0),
-    target: vector(0, eyeHeight + Math.tan(tilt) * (baseline + back), 0) };
+  const inset = Math.min(arenaDimensions.goalInset, baseline * .67);
+  const rimY = homeRimHeight(field);
+  const activeY = T.MathUtils.clamp(dronePosition?.y ?? .10, .10, Math.max(.11, field.height - .10));
+  const lift = T.MathUtils.smoothstep(activeY, .10, Math.max(.65, Math.min(field.height - .1, 2.30)));
+  const eye = vector(anchor.x, homeRearEye(field, T.MathUtils.lerp(.46, .32, lift)), 0);
+  const tiltTo = (x, y) => Math.atan2(y - eye.y, Math.max(.24, Math.abs(x - eye.x)));
+  const nearX = side * (baseline - inset);
+  const floor = tiltTo(nearX, .08);
+  const top = tiltTo(nearX + side * .05, rimY + homeRimRadius);
+  const aperture = T.MathUtils.degToRad(homeGoalFov(aspect) / 2) * .94;
+  const basePitch = (top + floor) / 2 - .03;
+  const desire = dronePosition ? tiltTo(dronePosition.x, dronePosition.y) : basePitch;
+  const pitch = T.MathUtils.clamp(basePitch + T.MathUtils.clamp((desire - basePitch) * .23, -.08, .10),
+    Math.min(basePitch, top - aperture), Math.max(basePitch, floor + aperture));
+  return { eye, aspect, target: vector(0, eye.y + Math.tan(pitch) * Math.abs(eye.x), 0) };
 }
 
 export function splitViewports(width, height) {
@@ -133,6 +151,55 @@ export function createView(container) {
   const world = new T.Scene();
   world.background = new T.Color(0x111d2b);
   world.fog = new T.FogExp2(0x111d2b, .039);
+  const itemFx=Array.from({length:2},()=>{
+    const group=new T.Group();
+    const candy=new T.Mesh(new T.SphereGeometry(.075,12,8),new T.MeshBasicMaterial({ color:0xffef9c }));
+    candy.scale.set(1,1,1.5);
+    const rocket=new T.Group();
+    const body=new T.Mesh(new T.CapsuleGeometry(.062,.11,4,10),new T.MeshBasicMaterial({color:0xf45eff}));
+    body.rotation.x=Math.PI/2;
+    rocket.add(body);
+    const tip=new T.Mesh(new T.ConeGeometry(.061,.085,10),new T.MeshBasicMaterial({color:0xffd6ff}));
+    tip.rotation.x=Math.PI/2;tip.position.z=.133;rocket.add(tip);
+    for(const direction of [-1,1]){
+      const fin=new T.Mesh(new T.BoxGeometry(.11,.021,.085),new T.MeshBasicMaterial({color:0x8b7cff}));
+      fin.position.set(direction*.075,0,-.07);rocket.add(fin);
+    }
+    const trail=new T.Mesh(new T.SphereGeometry(.06,8,6),new T.MeshBasicMaterial({
+      color:0xffffff,transparent:true,opacity:.56,depthWrite:false,
+    }));
+    trail.position.z=-.12;trail.scale.z=2.7;
+    group.add(candy,rocket,trail);group.visible=false;world.add(group);
+    const sparkle=new T.Mesh(new T.RingGeometry(.78,1,24),new T.MeshBasicMaterial({
+      color:0xffffff,transparent:true,side:T.DoubleSide,depthWrite:false,
+    }));
+    sparkle.visible=false;world.add(sparkle);
+    return {group,candy,rocket,trail,sparkle,event:null,age:0,end:new T.Vector3()};
+  });
+  function updateItemFx(survival,dt){
+    for(const [seat,fx] of itemFx.entries()){
+      const shot=survival?.shots?.[seat], impact=survival?.impacts?.[seat];
+      if(impact!==fx.event){fx.event=impact;fx.age=0;}
+      fx.group.visible=Boolean(shot);
+      if(shot){
+        const large=shot.kind==='burst';
+        fx.rocket.visible=large;fx.candy.visible=!large;
+        fx.trail.material.color.setHex(large?0xf980ff:0xffcf70);
+        fx.group.position.set(shot.p.x,shot.p.y,shot.p.z);
+        fx.end.set(shot.p.x+shot.dx,shot.p.y,shot.p.z+shot.dz);
+        fx.group.lookAt(fx.end);
+      }
+      const pop=fx.age/.32;
+      fx.sparkle.visible=Boolean(impact&&pop<1);
+      if(fx.sparkle.visible){
+        fx.sparkle.position.set(impact.p.x,impact.p.y,impact.p.z);
+        fx.sparkle.scale.setScalar(.08+.34*pop);
+        fx.sparkle.material.color.setHex(impact.blocked?0x69e7ff:impact.kind==='burst'?0xfb8eff:0xffdf7c);
+        fx.sparkle.material.opacity=.85*(1-pop);
+      }
+      fx.age+=dt;
+    }
+  }
   const environment = new RoomEnvironment();
   const pmrem = new T.PMREMGenerator(renderer);
   world.environment = pmrem.fromScene(environment, .06).texture;
@@ -184,6 +251,7 @@ export function createView(container) {
   orbit.maxPolarAngle = Math.PI * .51;
   let view = 'follow';
   let cameraDirty = true;
+  const goalCameraFraming = [undefined, undefined];
   let quality = 'medium';
   let width = 0;
   let height = 0;
@@ -191,7 +259,9 @@ export function createView(container) {
   const dronesGroup = new T.Group();
   const routes = new T.Group();
   const markers = new T.Group();
-  world.add(dronesGroup, routes, markers);
+  const relayLayers=[new T.Group(),new T.Group()];
+  const relayKeys=[];
+  world.add(dronesGroup, routes, markers, ...relayLayers);
   const droneMeshes = new Map();
   const prototypes = teamColors.map((color, team) => {
     const group = new T.Group();
@@ -266,9 +336,25 @@ export function createView(container) {
     arrow.position.set(.155, .008, 0);
     arrow.rotation.z = -Math.PI / 2;
     wrapper.add(arrow);
+    // The high-contrast chevron stays horizontal and follows yaw, not tilt.
+    const heading = new T.Group();
+    const headingLine = new T.Mesh(new T.BoxGeometry(.13,.014,.027),
+      new T.MeshBasicMaterial({color:0xffee86,depthTest:false}));
+    const headingTip = new T.Mesh(new T.ConeGeometry(.064,.12,3),
+      new T.MeshBasicMaterial({color:0xffee86,depthTest:false}));
+    headingLine.position.set(.195,.09,0);
+    headingTip.position.set(.315,.09,0);
+    headingTip.rotation.set(Math.PI/2,0,-Math.PI/2);
+    for (const part of [headingTip,headingLine]) { part.renderOrder=12;heading.add(part); }
+    heading.visible=false;
+    wrapper.add(heading);
+    const shield=new T.Mesh(new T.SphereGeometry(.22,24,14),new T.MeshBasicMaterial({
+      color:0x5edfff,transparent:true,opacity:.28,depthWrite:false}));
+    shield.visible=false;
+    wrapper.add(shield);
     dronesGroup.add(wrapper, marker);
     const rotors = body.children.filter(node => node.name.startsWith('Rotor '));
-    const model = { wrapper, body, marker, rotors };
+    const model = { wrapper, body, marker, rotors, heading, shield };
     droneMeshes.set(drone.id, model);
     return model;
   }
@@ -280,6 +366,8 @@ export function createView(container) {
       entry.wrapper.traverse(node => {
         if (node.isMesh && node.geometry.type === 'ConeGeometry') { node.geometry.dispose(); node.material.dispose(); }
       });
+      entry.heading.children.filter(node=>node.geometry.type!=='ConeGeometry').forEach(node=>{node.geometry.dispose();node.material.dispose();});
+      entry.shield.geometry.dispose();entry.shield.material.dispose();
       entry.marker.geometry.dispose(); entry.marker.material.dispose();
       dronesGroup.remove(entry.wrapper, entry.marker);
       droneMeshes.delete(id);
@@ -313,6 +401,7 @@ export function createView(container) {
       const model = droneMeshes.get(drone.id);
       const visible = drone.active && (!isolated || own === drone.id) && !(lens === 'fpv' && own === drone.id && !replay);
       model.wrapper.visible = visible;
+      model.heading.visible = visible && lens === 'goal' && drone.id === own;
       model.marker.visible = visible && (drone.role === 'striker' || drone.id === own);
     }
   }
@@ -321,6 +410,37 @@ export function createView(container) {
     for (const child of [...layer.children]) { layer.remove(child); disposeObject(child); }
   }
 
+  function setRelayMarker(index,gate,obstacles,contact) {
+    const layer=relayLayers[index];
+    const key=gate ? [gate.x,gate.y,gate.z,gate.direction,obstacles.length].join(':') : '';
+    if(relayKeys[index]===key){
+      for(const item of layer.children) {
+        const p=obstacles[item.userData.obstacleIndex];
+        if(!p)continue;
+        item.position.set(p.x,p.y,p.z);
+        item.material.color.setHex(contact?0xffca54:0xff5267);
+      }
+      return;
+    }
+    relayKeys[index]=key;
+    clear(layer);
+    if (gate) {
+      const center=vector(gate.x,gate.y,gate.z);
+      const ring=new T.Mesh(new T.TorusGeometry(RELAY_RADIUS,.023,12,48), new T.MeshBasicMaterial({color:0xd7fb79}));
+      ring.position.copy(center);
+      ring.rotation.y=Math.PI/2;
+      layer.add(ring);
+      const arrow = new T.ArrowHelper(vector(gate.direction,0,0), vector(gate.x-.7*gate.direction,gate.y-.55,gate.z),1.23,0xd7fb79,.22,.15);
+      layer.add(arrow);
+      for(const [obstacleIndex,p] of obstacles.entries()){
+        const obstacle=new T.Mesh(new T.IcosahedronGeometry(p.r,1),new T.MeshStandardMaterial({color:contact?0xffca54:0xff5267,roughness:.48,emissive:0x570616,emissiveIntensity:.55}));
+        obstacle.userData.obstacleIndex=obstacleIndex;
+        obstacle.position.set(p.x,p.y,p.z);
+        layer.add(obstacle);
+      }
+      return;
+    }
+  }
   function setMarkers(training, hints) {
     const key = training ? [training.level.title, training.stage, training.started, hints, Boolean(training.result)].join('|') : '';
     if (key === routeId) return;
@@ -365,7 +485,15 @@ export function createView(container) {
       position = vector(0, 7.7 * size * Math.max(1, 1 / paneCamera.aspect), .001);
       look.y = 0;
     } else if (lens === 'goal') {
-      const pose = homeGoalPose(state.field, ownDrone?.team, paneCamera.aspect);
+      const team = ownDrone?.team === 1 ? 1 : 0;
+      const pane = isPrimary ? 0 : 1;
+      const key = [state.field.length, state.field.width, state.field.height, team, paneCamera.aspect].join(':');
+      let framing = goalCameraFraming[pane];
+      if (framing?.key !== key) {
+        framing = { key, pose: homeGoalPose(state.field, team, paneCamera.aspect) };
+        goalCameraFraming[pane] = framing;
+      }
+      const pose = homeGoalTrackingPose(framing.pose, state.field, ownDrone?.active ? ownDrone.p : null);
       position = pose.eye;
       look.copy(pose.target);
     } else if (player && ['follow', 'fpv'].includes(lens)) {
@@ -398,9 +526,17 @@ export function createView(container) {
       if (lens === 'follow') position.y += offset;
       else position.x += offset;
     }
-    const ease = cameraDirty || (lens === 'follow' && player) ? 1 : Math.min(1, dt * (lens === 'fpv' ? 14 : 9));
+    const ease = cameraDirty || (lens === 'follow' && player) ? 1 : lens === 'goal' ?
+      1 - Math.exp(-5.5 * dt) : Math.min(1, dt * (lens === 'fpv' ? 14 : 9));
     paneCamera.position.lerp(position, ease);
     target.lerp(look, ease);
+    if (lens === 'goal') {
+      // Smooth only lift and pitch. No lateral drift even on viewport changes.
+      paneCamera.position.x = position.x;
+      paneCamera.position.z = 0;
+      target.x = 0;
+      target.z = 0;
+    }
     paneCamera.lookAt(target);
     if (isPrimary && cameraDirty && orbit.enabled) orbit.update();
   }
@@ -425,13 +561,23 @@ export function createView(container) {
     },
     shake(value) { shakeEnabled = value; },
     bump() { collisionShift = 1; },
-    draw(state, own, dt, { training, hints = true, playingReplay = false, partner, partnerLens = 'follow', online = false } = {}) {
+    draw(state, own, dt, { training, hints = true, playingReplay = false, partner, partnerLens = 'follow', online = false, relayGates = null, relayObstacles = [], relayContacts, survival } = {}) {
       if (!width || !height) return;
       replay = playingReplay;
       changeField(state, training?.level);
       for (const goal of visibleGoals) goal.draw(state.goalMotion?.[goal.id], state.time);
-      setMarkers(training, hints);
+      setMarkers(relayGates ? null : training,hints);
+      relayLayers.forEach((_,i)=>setRelayMarker(i,relayGates?.[i],relayObstacles,relayContacts?.[i]));
       updateDrones(state.drones, state.time, dt, online, own);
+      updateItemFx(survival,dt);
+      state.drones.forEach((d,i)=>{
+        const shield=droneMeshes.get(d.id).shield, seat=survival?.seats[i];
+        shield.visible=Boolean(seat && (seat.guard>0||seat.flash>0));
+        if(shield.visible) {
+          shield.material.color.setHex(seat.guard>0?0x62e6ff:0xffb24b);
+          shield.material.opacity=seat.flash>0?.53:.28;
+        }
+      });
       const panes = partner ? splitViewports(width, height) : [[0, 0, width, height]];
       const layout = partner ? (panes[1][0] ? 'horizontal' : 'vertical') : '';
       if ((container.dataset.split ?? '') !== layout) {
@@ -441,12 +587,14 @@ export function createView(container) {
       }
       renderer.setScissorTest(Boolean(partner));
       const foregroundPillar = arena.getObjectByName('Near sideline centre pillar');
+      const endNets=[arena.getObjectByName('End net -1'),arena.getObjectByName('End net 1')];
       for (const [index, bounds] of panes.entries()) {
+        relayLayers.forEach((layer,i)=>{layer.visible=Boolean(relayGates) && i===index;});
         const paneCamera = index ? secondCamera : camera;
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        const fov = lens === 'sideline' ? PILOT_FOV : lens === 'goal' ? HOME_GOAL_FOV : state.brushSeconds && lens === 'follow' ? 74 : 44;
+        const fov = lens === 'sideline' ? PILOT_FOV : lens === 'goal' ? homeGoalFov(aspect) : (state.brushSeconds || relayGates) && lens === 'follow' ? 74 : 44;
         if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
           paneCamera.fov = fov;
@@ -454,15 +602,28 @@ export function createView(container) {
         }
         renderer.setViewport(...bounds);
         if (partner) renderer.setScissor(...bounds);
-        const isolated = state.duelBrush && Boolean(partner);
+        const isolated = (state.duelBrush || Boolean(relayGates)) && Boolean(partner);
         setVisibility(state.drones, actor, lens, isolated);
         for (const { direction, mesh } of visibleGoals) mesh.visible = !isolated || direction === (index ? -1 : 1);
         // The virtual pilot stands behind this thick support; do not let it hide play.
         foregroundPillar.visible = lens !== 'sideline';
         cameraStep(state, actor, dt, lens, paneCamera, index ? secondTarget : orbit.target, index === 0);
+        const actorDrone = state.drones.find(drone=>drone.id===actor);
+        const actorTeam = actorDrone?.team ?? 0;
+        const foregroundGoal = lens === 'goal' && actorDrone?.active ?
+          visibleGoals.find(goal => goal.direction === (actorTeam === 1 ? 1 : -1)) : null;
+        const dronePosition = foregroundGoal && droneMeshes.get(actor)?.wrapper.position;
+        for (const goal of visibleGoals) {
+          if (goal === foregroundGoal) goal.visibilityFrom(paneCamera.position, dronePosition);
+          else goal.visibilityFrom();
+        }
+        endNets.forEach((net,team)=>{net.material.opacity=lens==='goal' && team===actorTeam ? .28:1;});
+        for (const fx of itemFx) if (fx.sparkle.visible) fx.sparkle.quaternion.copy(paneCamera.quaternion);
         renderer.render(world, paneCamera);
       }
       foregroundPillar.visible = true;
+      for (const goal of visibleGoals) goal.visibilityFrom();
+      endNets.forEach(net=>{net.material.opacity=1;});
       renderer.setScissorTest(false);
       cameraDirty = false;
       if (shakeEnabled && !replay) collisionShift = Math.max(0, collisionShift - dt * 4);

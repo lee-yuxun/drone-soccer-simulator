@@ -1,6 +1,6 @@
 import { clamp, neutral } from './flight.js';
 import { controlDefaults, firstPilotKeys, secondPilotActions } from './config.js';
-import { padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
+import { padCommands, padPressEdges, padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
 
 export const $ = id => document.getElementById(id);
 export function make(tag, text = '', attrs = {}) {
@@ -106,6 +106,9 @@ export function makeInput(settings, action, save) {
   const manualPads = [false, false];
   const assignedPads = [null, null];
   const previousButtons = [[], []];
+  const padShortcuts = read('pad-button-bindings', {});
+  const padShortcutKey = (slot, pad) => JSON.stringify([slot, pad.id]);
+  const bindingsFor = (slot,pad) => padShortcuts[padShortcutKey(slot,pad)] ?? {};
   let calibrationPlayer = 0;
   let shared = false;
   const profiles = settings.padProfiles ??= {};
@@ -254,11 +257,10 @@ export function makeInput(settings, action, save) {
       }
     }
     for (const [slot, pad] of assignedPads.entries()) {
-      const states = [0, 1, 3].map(index => Boolean(pad?.buttons[index]?.pressed));
-      if (!blocked && !changed[slot] && pad?.mapping === 'standard') {
-        for (const [index, name] of ['arm', 'turtle', 'stop'].entries()) {
-          if (states[index] && !previousButtons[slot][index]) action(name, slot + 1);
-        }
+      const states = Array.from(pad?.buttons ?? [], b => Boolean(b?.pressed || b?.value > .68));
+      const edges = padPressEdges(previousButtons[slot],states,blocked || changed[slot] || document.hidden);
+      for (const [name,index] of padCommands(pad,pad ? bindingsFor(slot,pad) : {})) {
+        if (edges.includes(index)) action(name,slot+1);
       }
       previousButtons[slot] = states;
     }
@@ -304,6 +306,20 @@ export function makeInput(settings, action, save) {
       calibration = undefined;
     },
     get pad() { return currentPad; },
+    get padCommands() {
+      return Object.fromEntries(padCommands(currentPad,currentPad?bindingsFor(calibrationPlayer,currentPad):{}));
+    },
+    bindPadButton(name,index) {
+      const pad=currentPad;
+      if (!pad || (index!==null&&(!Number.isInteger(index)||index<0||index>=pad.buttons.length))) return false;
+      const map=bindingsFor(calibrationPlayer,pad);
+      if(index!==null&&padCommands(pad,map).some(([other,i])=>other!==name&&i===index))return false;
+      const key=padShortcutKey(calibrationPlayer,pad);
+      const next={...map,[name]:index};
+      if(!store('pad-button-bindings',{...padShortcuts,[key]:next}))return false;
+      padShortcuts[key]=next;
+      return true;
+    },
     get padError() { return padError; },
     get profile() { return activeProfile(); },
     get calibration() { return calibration; },

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { arenaDimensions, createArena } from '../src/models.js';
-import { chasePose, HOME_GOAL_FOV, homeGoalPose, splitViewports } from '../src/sim/view.js';
+import { chasePose, homeGoalFov, homeGoalPose, homeGoalTrackingPose, splitViewports } from '../src/sim/view.js';
+import { createGoalDisplay, goalRimOpacity } from '../src/sim/goal-display.js';
 import { controlDefaults, goalAt, radius, standardGoals, STEP, takeoffArea } from '../src/sim/config.js';
 import { crossedGoal, droneAt, neutral, point, resolveGoalContact } from '../src/sim/flight.js';
 import { doAction, gameCreate, tickGame } from '../src/sim/game.js';
@@ -328,45 +329,79 @@ test('turf and crossing pitch lines have separate visible surfaces', () => {
   assert.ok(height('Takeoff line') > height('Touch line'));
 });
 
-test('home goal camera looks toward midfield from the selected baseline', () => {
-  const red = homeGoalPose(arenaDimensions, 0);
-  const blue = homeGoalPose(arenaDimensions, 1);
+test('goal cameras are mirror images with both horizontal coordinates on the goal centreline', () => {
+  const red = homeGoalPose(arenaDimensions, 0), blue = homeGoalPose(arenaDimensions, 1);
   assert.ok(red.eye.x < -arenaDimensions.length / 2);
   assert.equal(blue.eye.x, -red.eye.x);
   assert.equal(red.eye.z, 0);
+  assert.equal(blue.eye.z, 0);
+  assert.ok(red.eye.y >= standardGoals(arenaDimensions.length)[0].y - .47);
+  assert.ok(Math.abs(red.eye.x + arenaDimensions.length / 2 + arenaDimensions.tubeDiameter / 2 + .045) < 1e-8);
+  assert.ok(red.eye.y < standardGoals(arenaDimensions.length)[0].y);
   assert.deepEqual(red.target, blue.target);
   assert.deepEqual(homeGoalPose(arenaDimensions), red);
 });
 
-test('behind-goal view includes grounded drones under both goals across viewport shapes', () => {
-  for (const aspect of [16 / 9, 4 / 3, .62, .38, .24]) {
-    for (const [team, goal] of standardGoals(arenaDimensions.length).entries()) {
-      const { eye, target } = homeGoalPose(arenaDimensions, team, aspect);
-      const camera = new PerspectiveCamera(HOME_GOAL_FOV, aspect, .045, 86);
-      camera.position.copy(eye);
-      camera.lookAt(target);
-      camera.updateMatrixWorld();
-      const project = (x, y, z) => new Vector3(x, y, z).project(camera);
-      for (const z of [-.58, 0, .58]) {
-        for (const x of [goal.x, goal.direction * (arenaDimensions.length / 2 - .56)]) {
-          for (const y of [0, .1, .2]) {
-            const p = project(x, y, z);
-            assert.ok(Math.abs(p.x) < .88 && p.y > -.88 && p.y < .88,
-              JSON.stringify({ aspect, team, x, y, z, projected: p.toArray() }));
-          }
+test('rear-centre camera stays slightly below the rims and shows both goals plus near floor', () => {
+  const field = arenaDimensions;
+  for (const aspect of [16/9, 4/3, .62, .38, .24]) {
+    for (const [team, own] of standardGoals(field.length).entries()) {
+      const base = homeGoalPose(field, team, aspect);
+      const standing = {x: own.x, y: .10, z: 0};
+      const ground = homeGoalTrackingPose(base, field, standing);
+      const air = homeGoalTrackingPose(base, field, { ...standing, y: 1.82 });
+      const next = homeGoalTrackingPose(base, field, { ...standing, y: 1.83 });
+      for (const p of [ground, air, next]) {
+        assert.equal(p.eye.x, base.eye.x);
+        assert.equal(p.eye.z, 0);
+        assert.equal(p.target.x, 0);
+        assert.equal(p.target.z, 0);
+      }
+      assert.ok(air.eye.y > ground.eye.y + .10 && air.eye.y <= own.y - .18);
+      assert.ok(next.eye.y >= air.eye.y && next.eye.y - air.eye.y < .02);
+      for (const [pose, altitude] of [[ground, .1], [air, 1.82]]) {
+        const camera = new PerspectiveCamera(homeGoalFov(aspect), aspect, .045, 86);
+        camera.position.copy(pose.eye); camera.lookAt(pose.target); camera.updateMatrixWorld();
+        const point = (x, y, z) => new Vector3(x, y, z).project(camera);
+        const near = point(own.x, own.y, 0);
+        const other = standardGoals(field.length)[1 - team];
+        const far = point(other.x, other.y, 0);
+        assert.ok(Math.abs(near.x) < 1e-8 && Math.abs(far.x) < 1e-8);
+        const upper = goal => point(goal.x, goal.y + goal.outer, 0).y;
+        const lower = goal => point(goal.x, goal.y - goal.outer, 0).y;
+        assert.ok(near.y > far.y && Math.abs(upper(own)) < .96 && Math.abs(lower(other)) < .96);
+        assert.ok(Math.abs(upper(other)) < .96 && Math.abs(lower(own)) < .96);
+        assert.ok(Math.abs(point(own.x, altitude, 0).y) < .94);
+        for (const z of [-.36, 0, .36]) {
+          const floor = point(own.direction * (field.length / 2 - 1.18), .10, z);
+          assert.ok(Math.abs(floor.x) < .96 && Math.abs(floor.y) < .96,
+            JSON.stringify({ aspect, team, altitude, floor: floor.toArray() }));
         }
       }
-      for (const y of [goal.y - goal.outer, goal.y + goal.outer]) {
-        const p = project(goal.x, y, 0);
-        assert.ok(Math.abs(p.y) < .85);
-      }
-      const floor = project(goal.x, .2, 0);
-      const lowerRim = project(goal.x, goal.y - goal.outer, 0);
-      assert.ok(lowerRim.y - floor.y > .20);
-      const farGoal = standardGoals(arenaDimensions.length)[1 - team];
-      assert.ok(Math.abs(project(farGoal.x, farGoal.y, 0).y) < .85);
     }
   }
+});
+
+test('occluding rim becomes translucent only for the camera and restores after drawing', () => {
+  const goal = goalAt(-2, -1);
+  const eye = { x: -5, y: 1.5, z: 0 };
+  const hiddenPilot = { x: -1.8, y: 1.72, z: 0 };
+  assert.ok(goalRimOpacity(eye, hiddenPilot, goal) <= .32);
+  assert.ok(goalRimOpacity(eye, { ...hiddenPilot, y: .1 }, goal) < .4);
+  assert.equal(goalRimOpacity(eye, { x:-1.4, y:.1, z:1.2 }, goal), 1);
+  assert.equal(goalRimOpacity(eye, { x:0, y:.1, z:0 }, goal), 1);
+  assert.equal(goalRimOpacity(eye, { ...hiddenPilot, x: -2.4 }, goal), 1);
+  const centreEye = { ...eye, y: 2 };
+  assert.ok(goalRimOpacity(centreEye, { ...hiddenPilot, y: 2 }, goal) < .4);
+  assert.ok(goalRimOpacity({x:5,y:2,z:0}, {x:1.8,y:2,z:0}, goalAt(2,1)) < .4);
+  const display = createGoalDisplay(goal, arenaDimensions);
+  const rim = display.mesh.getObjectByName('Padded rim').material;
+  const marker = display.mesh.getObjectByName('End reference marker').material;
+  display.visibilityFrom(eye, hiddenPilot);
+  assert.ok(rim.transparent && !rim.depthWrite && rim.opacity <= .32);
+  assert.equal(marker.opacity, 1);
+  display.visibilityFrom();
+  assert.ok(!rim.transparent && rim.depthWrite && rim.opacity === 1);
 });
 
 test('two split camera panes share the canvas in landscape and narrow layouts', () => {

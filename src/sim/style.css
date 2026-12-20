@@ -129,6 +129,13 @@ td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertic
 .replay{margin-top:13px}.replay-row input{flex:1 1 160px}.replay p{color:var(--muted);margin:6px 0;}
 #replay-players{display:flex;gap:11px;flex-wrap:wrap;font-size:.85rem}
 @media(max-width:880px){.topbar{flex-wrap:wrap}.modes{order:3;width:100%}.shell{padding:14px}.card{padding:11px}}
+/* Frame both player views identically in the fun races. */
+[data-fun-split] .viewport:has(#stage[data-split])::after{
+  background:#8c9db4; box-shadow:0 0 0 2px #0b1422; width:3px; transform:translateX(-50%)
+}
+[data-fun-split] .viewport:has(#stage[data-split=vertical])::after{
+  width:auto; height:3px; transform:translateY(-50%)
+}
 @media(max-width:690px){.topbar{padding:10px 12px}.modes button{padding:5px 8px}.statbar{min-height:60px}.viewport{height:53vh}.team{gap:5px}.team strong,.timebox strong{font-size:1.6rem}.role-chip{font-size:.74rem}.form-grid{grid-template-columns:1fr}}
 @media(max-width:430px){.lensbar label{display:none}.telemetry div{min-width:58px}.actionbar button{padding:6px 8px}}
 
@@ -365,3 +372,30 @@ body[data-device-licenses] .product-demo-binding { display:none; }
 .workstation-panel p { color:var(--muted); margin:.5rem 0 0; }
 .workstation-panel .button-row { margin:.45rem 0; align-items:center; }
 .workstation-panel label { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+
+#relay-controls:not([hidden]){display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 12px}
+#relay-controls p{margin:0;margin-inline:4px;font-size:.9rem;color:var(--muted)}
+#relay-countdown:not([hidden]){position:absolute;z-index:15;top:50%;left:50%;transform:translate(-50%,-50%);font-size:clamp(46px,11vw,100px);font-weight:900;line-height:1;color:#fff7c0;text-shadow:0 3px 0 #192126,0 0 18px #111;background:#151e25ee;min-width:1.5em;text-align:center;padding:.14em .21em;border-radius:.2em;pointer-events:none}
+
+/* A single round clock stays on the separator after the shared launch countdown. */
+.timebox.clock-in-divider{visibility:hidden}
+#relay-countdown.is-clock:not([hidden]){font-size:clamp(13px,2.2vw,23px);font-variant-numeric:tabular-nums;line-height:1.1;color:#fff;padding:.3em .48em;border:1px solid #d7e4ed6b;box-shadow:0 2px 12px #0008;border-radius:.38em}
+
+#relay-controls button[aria-pressed=true]{border-color:#a3e866;background:#243b24;color:#dcffbc}
+#relay-result:not([hidden]){position:absolute;z-index:17;left:50%;top:50%;transform:translate(-50%,-50%);min-width:min(76%,20rem);pointer-events:none;display:grid;gap:.4em;justify-items:center;text-align:center;padding:1em 1.25em;background:#101b24f2;border:1px solid #b9e681;color:#f5ffd8;border-radius:15px;box-shadow:0 6px 30px #0009}
+#relay-result-title{font-size:clamp(1.5rem,5vw,2.65rem);line-height:1.15}
+#relay-result-score{font-size:1.3rem;font-variant-numeric:tabular-nums}
+
+#goal-fullscreen{position:absolute;z-index:4;bottom:12px;right:12px;background:#131e28e8;font-size:.78rem;padding:.44em .65em}
+.cockpit:is(:fullscreen,.fit-screen){display:flex;flex-direction:column;width:100%;height:100%;border:none;border-radius:0;background:#08121b}
+.cockpit:is(:fullscreen,.fit-screen)>.viewport{flex:1 1 auto;height:auto;min-height:0}
+.cockpit:is(:fullscreen,.fit-screen)>figure{display:none}
+
+.cockpit.fit-screen{position:fixed;inset:0;z-index:100}
+
+#survival-controls:not([hidden]){display:flex;flex-wrap:wrap;gap:8px 16px;padding:8px 12px;border-top:1px solid var(--line)}
+#survival-controls div{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#survival-controls small{flex-basis:100%;color:var(--muted)}
+#survival-controls button:disabled{opacity:.57}
+
+#survival-controls button kbd{margin-inline-start:.45rem;font-size:.78em}

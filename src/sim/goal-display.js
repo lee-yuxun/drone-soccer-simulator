@@ -30,6 +30,30 @@ function strap(parent, surface, start, attachment) {
   return { mesh, start, attachment };
 }
 
+// In the home-goal camera, fade for a nearby aircraft on the field side of
+// the rim, or whenever the rim actually blocks the sight line farther away.
+export function goalRimOpacity(eye, pilot, goal) {
+  if (!pilot) return 1;
+  const fieldSide = Math.sign(goal.x - eye.x);
+  const ahead = fieldSide * (pilot.x - goal.x);
+  const halfDepth = goal.halfDepth ?? .05;
+  const lateral = Math.abs(pilot.z - goal.z);
+  const near = T.MathUtils.smoothstep(ahead, -halfDepth, halfDepth + .04) *
+    (1 - T.MathUtils.smoothstep(ahead, .86, 1.18)) *
+    (1 - T.MathUtils.smoothstep(lateral, goal.outer + .14, goal.outer + .38));
+  const zoneOpacity = 1 - .68 * near;
+  const span = pilot.x - eye.x;
+  if (Math.abs(span) < 1e-5) return zoneOpacity;
+  const u = (goal.x - eye.x) / span;
+  if (u <= 0 || u >= 1) return zoneOpacity;
+  const y = eye.y + (pilot.y - eye.y) * u - goal.y;
+  const z = eye.z + (pilot.z - eye.z) * u - goal.z;
+  const r = Math.hypot(y, z);
+  const footprint = .10 * u + .038;
+  const gap = Math.max(goal.inner - r, r - goal.outer, 0);
+  return Math.min(zoneOpacity, .30 + .70 * T.MathUtils.smoothstep(gap, footprint, footprint + .060));
+}
+
 // The end-line guides are fixed and leave an unobstructed sight line through the aperture.
 export function createGoalDisplay(target, field) {
   const { direction: side, x, y, z, inner, outer, halfDepth } = target;
@@ -44,6 +68,7 @@ export function createGoalDisplay(target, field) {
   const glow = mat(palette.light, { emissive: palette.light, emissiveIntensity: .45 });
   const cord = mat(0xdee8ef, { roughness: .85 });
   const paint = mat(palette.court, { roughness: .85 });
+  const markerGlow = glow.clone(), markerBand = band.clone();
   placed(suspended, 'Padded rim', ringGeometry(inner, outer, halfDepth * 2), body);
   for (const face of [-1, 1]) {
     placed(suspended, 'Team face', ringGeometry(inner + .023, outer - .018, .002), band, face * halfDepth);
@@ -61,9 +86,9 @@ export function createGoalDisplay(target, field) {
     const length = Math.max(.06, back - halfDepth - .12);
     placed(top, 'Floor perspective guide', new T.BoxGeometry(length, .004, .035), paint,
       side * (back - length / 2), floorY, laneZ);
-    placed(top, 'End reference marker', new T.BoxGeometry(.018, .31, .035), glow,
+    placed(top, 'End reference marker', new T.BoxGeometry(.018, .31, .035), markerGlow,
       side * back, floorY + .28, laneZ);
-    const wing = placed(top, 'Contrast marker beyond the goal', new T.BoxGeometry(.018, .045, .105), band,
+    const wing = placed(top, 'Contrast marker beyond the goal', new T.BoxGeometry(.018, .045, .105), markerBand,
       side * back, -.07, sign * (outer + .19));
     wing.rotation.x = -sign * Math.PI / 8;
     placed(top, 'End reference base', new T.BoxGeometry(.08, .009, .155), paint, side * back, floorY, laneZ);
@@ -71,6 +96,18 @@ export function createGoalDisplay(target, field) {
   const up = vec(0, 1, 0), line = vec(), end = vec();
   return {
     id: target.id, direction: side, mesh: root,
+    visibilityFrom(eye, pilot) {
+      const opacity = eye ? goalRimOpacity(eye, pilot, { ...target, x: x + suspended.position.x }) : 1;
+      const ghost = opacity < 1;
+      for (const material of [body, band, glow]) {
+        if (material.transparent !== ghost) {
+          material.transparent = ghost;
+          material.depthWrite = !ghost;
+          material.needsUpdate = true;
+        }
+        material.opacity = opacity;
+      }
+    },
     draw(motion, t) {
       const pose = goalRingPose(motion, t);
       suspended.position.x = pose.x;

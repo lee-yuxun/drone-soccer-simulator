@@ -65,3 +65,20 @@ export function updatePadCalibration(calibration, axes) {
   calibration.reverse.push(Math.sign(axes[candidate] - center) !== padBindings[slot].sign);
   calibration.returning = true;
 }
+
+export const padCommandLabels={arm:'解鎖／上鎖馬達',shield:'開啟防護罩',burst:'使用遊戲飛彈',pulse:'使用遊戲子彈'};
+
+export function padCommands(pad,custom={}){
+ if(!pad)return [];
+ const map=pad.mapping==='standard'?{arm:0,turtle:1,stop:3}:{};
+ for(const key of Object.keys(padCommandLabels))if(Object.hasOwn(custom,key))map[key]=custom[key];
+ const used=new Set();
+ return Object.entries(map).filter(([,i])=>{
+  if(!Number.isInteger(i)||i<0||i>=pad.buttons.length||used.has(i))return false;
+  used.add(i);return true;
+ });
+}
+export function padPressEdges(previous,current,blocked){
+ if(blocked||previous.length!==current.length)return [];
+ return current.flatMap((pressed,i)=>pressed&&!previous[i]?[i]:[]);
+}

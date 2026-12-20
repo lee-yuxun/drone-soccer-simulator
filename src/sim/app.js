@@ -1,8 +1,9 @@
+import { newRelay, tickDuel, relayGate, relayNet, relayResult, movingRelayObstacles, newSurvival, tickSurvival, useSurvivalItem, survivalItems, survivalBotInput, survivalControl, tickSurvivalCrash } from './gate-relay.js';
 import { mountDevice } from './device.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
-import { padBindings, padInstruction, padValues } from './gamepad.js';
+import { padBindings, padCommandLabels, padInstruction, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
 import { createView } from './view.js';
@@ -27,6 +28,9 @@ const ui = {};
 for (const id of ['red-score', 'blue-score', 'red-team', 'blue-team', 'time-label', 'clock', 'role-tag', 'banner', 'altitude', 'speed',
   'collisions', 'event-toast', 'arm', 'reset', 'turtle', 'pause', 'stop', 'mode-title', 'mode-copy', 'flight-status',
   'input-status', 'field-status', 'mode-extra', 'pitch', 'roll', 'heading']) ui[id] = $(id);
+let relay, relayStatus, relayVariant = 'cross', relayPlayers = 2, relayDuration = 60;
+const relayBestKey = () => 'gate-relay-best-' + relayPlayers + '-' + relayVariant + '-' + relayDuration;
+let relayBest = 0;
 let view;
 try {
   view = createView($('stage'));
@@ -165,11 +169,36 @@ const lan = makeLan(state => {
 function changeCamera(name) {
   camera = name;
   $('camera').value = name;
+  syncGoalFullscreen();
   $('camera').querySelector('option[value=orbit]').disabled = isShared();
   $('stage').toggleAttribute('data-orbit-camera', name === 'orbit');
   view?.mode(name);
   input.enableTouch(false);
 }
+const goalFullscreen=$('goal-fullscreen');
+const goalCockpit=goalFullscreen.closest('.cockpit');
+function syncGoalFullscreen() {
+  const active=document.fullscreenElement===goalCockpit || goalCockpit.classList.contains('fit-screen');
+  goalFullscreen.hidden=!active && $('camera').value!=='goal';
+  setText(goalFullscreen,active?'離開全螢幕':'全螢幕');
+}
+goalFullscreen.onclick=async ()=>{
+  if(document.fullscreenElement===goalCockpit) await document.exitFullscreen();
+  else if(goalCockpit.classList.contains('fit-screen')) goalCockpit.classList.remove('fit-screen');
+  else if(goalCockpit.requestFullscreen) {
+    try { await goalCockpit.requestFullscreen(); }
+    catch { goalCockpit.classList.add('fit-screen'); }
+  } else goalCockpit.classList.add('fit-screen');
+  syncGoalFullscreen();
+};
+document.addEventListener('fullscreenchange',syncGoalFullscreen);
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && goalCockpit.classList.contains('fit-screen')){
+    event.stopImmediatePropagation();
+    goalCockpit.classList.remove('fit-screen');
+    syncGoalFullscreen();
+  }
+},true);
 $('camera').onchange = () => changeCamera($('camera').value);
 $('camera-p2').onchange = () => {
   partnerCamera = $('camera-p2').value;
@@ -181,8 +210,9 @@ function syncTabs() {
   document.body.toggleAttribute('data-solo-brush', Boolean(state?.soloBrush));
   document.body.toggleAttribute('data-duel-brush', Boolean(state?.duelBrush));
   document.body.toggleAttribute('data-quick', mode === 'quick');
+  document.body.toggleAttribute('data-fun-split', (mode === 'relay' || mode === 'brush') && isShared());
   for (const node of document.querySelectorAll('[data-mode]')) {
-    node.setAttribute('aria-pressed', String(node.dataset.mode === mode));
+    node.setAttribute('aria-pressed', String(node.dataset.mode === mode || (node.dataset.mode === 'relay' && mode === 'brush')));
   }
   document.querySelector('[data-mode-entry=lan]').setAttribute('aria-pressed', String(mode === 'lan'));
 }
@@ -192,7 +222,9 @@ function openMode(value) {
     previousTrace = local.trace;
     saveTrace(previousTrace).catch(() => {});
   }
-  mode = value;
+  mode = value === 'relay' && relayVariant === 'brush' ? 'brush' : value;
+  relayBest = Math.max(0, Number(read(relayBestKey(), 0)) || 0);
+  relay = mode === 'relay' ? { ...newRelay(), duration:relayDuration, remaining:relayDuration, solo:relayPlayers===1, obstacles:relayVariant==='obstacles', survival:relayVariant==='survival'?newSurvival():null, points:[0,0], penalties:[0,0], contact:[false,false], ready:3, go:0 } : null;
   if (mode === 'lan' && remote) {
     input.shared(false);
     changeCamera(initialCamera);
@@ -202,12 +234,13 @@ function openMode(value) {
   }
   const settings = {
     height: options.height, setSeconds: options.setSeconds, breakSeconds: options.breakSeconds,
-    brushSeconds: mode === 'brush' ? options.soloBrushSeconds : options.brushSeconds,
-    duelBrush: options.duelBrush,
+    brushSeconds: mode === 'brush' ? relayDuration : options.brushSeconds,
+    duelBrush: mode === 'brush' ? relayPlayers === 2 : options.duelBrush,
   };
   local = mode === 'quick' ? makeQuickPhase() : gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
-    pilotRole: options.pilotRole, matchKind: options.matchKind, controls, course, settings, difficulty: options.difficulty,
+    pilotRole: options.pilotRole, matchKind: options.matchKind, relaySolo: relay?.solo && !relay.survival, controls, course, settings, difficulty: options.difficulty,
   });
+  if(relay?.survival && relay.solo) local.drones[1].armed=true;
   timing = {};
   accumulator = 0;
   resultSaved = false;
@@ -225,7 +258,7 @@ function openMode(value) {
   updateHud(performance.now());
 }
 
-function isShared() { return mode === 'match' && local?.matchKind !== 'solo'; }
+function isShared() { return (mode === 'brush' && local?.duelBrush) || (mode === 'relay' && !relay?.solo) || mode === 'match' && local?.matchKind !== 'solo'; }
 
 function makeQuickPhase() {
   return createQuickGame(quickRun.phase, controls);
@@ -299,8 +332,29 @@ function restartCurrent() {
   openMode(mode);
 }
 
+function playSurvivalItem(player,id) {
+  if(!relay?.survival||replay.active||local.paused||document.querySelector('dialog[open]'))return;
+  if(useSurvivalItem(relay,local.drones,player,id)) {
+    showToast(relay.survival.message);
+    updateHud(performance.now());
+  }
+}
+document.addEventListener('keydown',event=>{
+  if(!relay?.survival||document.querySelector('dialog[open]')||event.metaKey||event.ctrlKey||event.altKey||event.target?.matches?.('input,textarea,select,[contenteditable]'))return;
+  const bindings={Digit1:[0,'shield'],Digit2:[0,'burst'],Digit3:[0,'pulse'],
+    Digit7:[1,'shield'],Digit8:[1,'burst'],Digit9:[1,'pulse']};
+  const use=bindings[event.code];
+  if(!use||relay.solo&&use[0]===1)return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if(!event.repeat)playSurvivalItem(...use);
+},true);
 function action(name, player = 1) {
   audio.enable();
+  if (Object.hasOwn(survivalItems,name)) {
+    if (!relay?.solo || player === 1) playSurvivalItem(player-1,name);
+    return;
+  }
   if (name === 'camera') {
     changeCamera(cameras[(cameras.indexOf(camera) + 1) % cameras.length]);
     return;
@@ -315,7 +369,7 @@ function action(name, player = 1) {
     restartCurrent();
     return;
   }
-  if (replay.active) return;
+  if (replay.active||relay?.survival&&relay.finished) return;
   if (mode === 'lan') lan.act(name);
   else doAction(local, player === 2 ? secondPilotId : local.pilotId, name);
 }
@@ -404,10 +458,10 @@ function updateHud(now) {
   const training = mode === 'training' ? local.training : null;
   const soloBrush = state.soloBrush;
   const teamNames = state.duelBrush ? pilotNames : state.teamNames ?? TEAM_NAMES;
-  setText(ui['red-team'], soloBrush ? '進球' : teamNames[0]);
-  setText(ui['blue-team'], teamNames[1]);
-  setText(ui['red-score'], String(state.score[0]).padStart(2, '0'));
-  setText(ui['blue-score'], String(state.score[1]).padStart(2, '0'));
+  setText(ui['red-team'], mode === 'relay' ? relay.survival ? '玩家 1 損傷' : relay.solo ? '得分' : '玩家 1' : soloBrush ? '進球' : teamNames[0]);
+  setText(ui['blue-team'], relay ? relay.survival ? (relay.solo?'電腦 損傷':'玩家 2 損傷') : relay.solo ? '碰撞' : '玩家 2' : teamNames[1]);
+  setText(ui['red-score'], relay?.survival ? relay.survival.seats[0].damage+'%' : String(relay ? relayNet(relay,0) : state.score[0]).padStart(2, '0'));
+  setText(ui['blue-score'], relay?.survival ? relay.survival.seats[1].damage+'%' : String(relay ? relay.solo ? relay.penalties[0] : relayNet(relay,1) : state.score[1]).padStart(2, '0'));
   const competitive = state.match || mode === 'lan';
   const remaining = mode === 'lan' ? state.remaining : state.penalty?.lasts ?? state.remaining;
   const timerLabel = phaseName(state.phase) ?? (state.brushSeconds ? '刷分賽 · 剩餘時間' : competitive ? 'SET ' + state.setNumber + ' · 局勝 ' +
@@ -418,7 +472,52 @@ function updateHud(now) {
   const briefing = quick && quickRun.briefing;
   const quickSeconds = quick ? Math.ceil(quickRemaining(quickRun, Date.now()) / 1000) : 0;
   setText(ui['time-label'], quick ? briefing ? '準備開始' : state.match ? '比賽剩餘' : '練習剩餘' : timerLabel);
-  setText(ui.clock, clock(quick ? quickSeconds : timerValue));
+  setText(ui.clock, clock(relay ? Math.ceil(relay.remaining) : quick ? quickSeconds : mode === 'brush' && state.phase === 'countdown' ? state.brushSeconds : timerValue));
+  const countdown = $('relay-countdown');
+  const sharedClock = isShared() && !replay.active;
+  const relayReady = Boolean(relay && relay.ready > 0 && relay.ready < 3);
+  const starting = relay ? relayReady || relay.go > 0 : state.phase === 'countdown';
+  const funSplit = sharedClock && (mode === 'relay' || mode === 'brush');
+  const brushOutcome = funSplit && mode === 'brush' && state.phase === 'finished';
+  countdown.hidden = relay || funSplit ? !starting : !sharedClock;
+  countdown.classList.toggle('is-clock', !starting);
+  countdown.setAttribute('aria-live', starting ? 'polite' : 'off');
+  ui.clock.closest('.timebox').classList.toggle('clock-in-divider', sharedClock && !funSplit);
+  if (!countdown.hidden) {
+    setText(countdown, !starting ? ui.clock.textContent : relay ?
+      relayReady ? String(Math.ceil(relay.ready)) : '開始！' : String(Math.max(1, Math.ceil(state.remaining))));
+  }
+  if (mode === 'brush') setText(ui['time-label'], starting ? '準備開始' : '剩餘時間');
+  if (mode === 'brush') {
+    if (brushOutcome) {
+      const [first, second] = state.score;
+      setText($('relay-result-title'), first === second ? '平手' : (first > second ? '玩家 1' : '玩家 2') + ' 獲勝');
+      setText($('relay-result-score'), first + ' : ' + second);
+    }
+    $('relay-result').hidden = !brushOutcome;
+  }
+  if (relay && relayStatus) {
+    setText(ui['time-label'], '剩餘時間');
+    const outcome = relay.finished ? relayResult(relay) : null;
+    if(outcome){
+      setText($('relay-result-title'),outcome.title);
+      setText($('relay-result-score'),outcome.score);
+    }
+    $('relay-result').hidden = !outcome;
+    const next=relay.points.slice(0,relay.solo?1:2).map((n,i)=>(relay.solo?'':'P'+(i+1)+' ')+(n%4+1)+'／4').join(' · ');
+    const headline=relayReady ? (relay.solo?'準備就緒':'雙方準備就緒') : outcome?.title ?? (relay.started ?
+      '下一環：'+next : relay.solo ? '解鎖馬達後開始計時' : '兩位玩家都解鎖馬達後開始計時');
+    if(relay.survival){
+      setText(relayStatus,outcome?.title ?? (relay.started ? relay.survival.message || '損傷先到 100% 者出局' : headline));
+      for(const node of $('survival-controls').querySelectorAll('[data-item]')){
+       const i=Number(node.dataset.player), id=node.dataset.item;
+       const seat=relay.survival.seats[i];
+       const remaining=id==='shield'&&seat.guard>0?Math.ceil(seat.guard)+' 秒':id==='pulse'?'∞':seat[id];
+       setText(node.querySelector('span'),survivalItems[id].label+' '+remaining);
+       node.disabled = !relay.started || relay.finished || !local.drones[i]?.armed || seat[id]===0 || seat.cooldown>0;
+      }
+    }else setText(relayStatus,headline+'｜'+(relay.obstacles?'碰障礙扣分 '+relay.penalties.slice(0,relay.solo?1:2).join(' : ')+'｜':'')+'本機最高 '+relayBest+' 分');
+  }
   $('quick-guide').hidden = $('quick-stick-demo').hidden = !quick || briefing || quickRun.finished;
   $('quick-briefing').hidden = !briefing;
   if (briefing) {
@@ -611,6 +710,31 @@ function matchOptions(target, includeSize = false) {
   target.replaceChildren(...items);
 }
 
+function renderFunControls(status) {
+  const choice = (label, selected, change) => {
+    const node = button(label, () => {
+      change();
+      input.clear();
+      openMode('relay');
+      document.querySelector('#relay-controls button[data-choice="' + label + '"]')?.focus();
+    });
+    node.dataset.choice = label;
+    node.setAttribute('aria-pressed', String(selected));
+    return node;
+  };
+  const bar = $('relay-controls');
+  bar.append(
+    choice('單人', relayPlayers === 1, () => { relayPlayers = 1; }),
+    choice('雙人', relayPlayers === 2, () => { relayPlayers = 2; }),
+    ...[['刷分賽','brush'],['交替穿門','cross'],['障礙競速','obstacles'],['生存賽','survival']].map(([label,id]) =>
+      choice(label, relayVariant === id, () => { relayVariant = id; })),
+    choice('1 分鐘', relayDuration === 60, () => { relayDuration = 60; }),
+    choice('2 分鐘', relayDuration === 120, () => { relayDuration = 120; }),
+  );
+  if (status) bar.append(status);
+  bar.append(button('重新挑戰', () => { input.clear(); openMode('relay'); }));
+}
+
 function renderMode() {
   timing = {};
   const extra = ui['mode-extra'];
@@ -623,6 +747,12 @@ function renderMode() {
   $('training-strip').hidden = mode !== 'training';
   result.replaceChildren();
   result.hidden = true;
+  $('relay-controls').hidden = mode !== 'relay' && mode !== 'brush';
+  $('relay-controls').replaceChildren();
+  $('survival-controls').replaceChildren();
+  $('survival-controls').hidden=!relay?.survival;
+  $('relay-countdown').hidden = true;
+  $('relay-result').hidden = true;
   if (mode === 'quick') {
     setText(ui['mode-title'], '快速體驗');
     setText(ui['mode-copy'], '依序練習基本操控、穿門得分與攔截防守，再進行單人刷分賽與 AI 對戰。');
@@ -637,15 +767,40 @@ function renderMode() {
       [i + 1, (i < 10 ? '雛鳥' : i < 20 ? '麻雀' : '隼鷹') + ' ' + (i + 1) + '｜' + level.title]),
       selectedLevel, chosen => startLevel(Number(chosen)), 'level');
     selectorSlot.append(selector);
+  } else if (mode === 'relay') {
+    setText(ui['mode-title'], '趣味模式｜'+(relay.solo?'單人':'雙人')+(relay.survival?'生存賽':relay.obstacles?'障礙競速':'交替穿門'));
+    setText(ui['mode-copy'], relay.survival ? (relay.solo?'與電腦對戰。':'同機分割對戰。')+
+      ' 飛彈 +60%、子彈 +3%。道具只沿發射時的機頭方向直飛。損傷越高越難控制；100% 故障墜落，時間到則損傷較低者勝。' :
+      '限時 '+relay.duration+' 秒比淨分。依箭頭穿對一環加 1 分。'+(relay.obstacles?' 紅色障礙會移動，撞上會彈開並扣分。':''));
+    relayStatus = make('p');
+    relayStatus.setAttribute('role', 'status');
+    renderFunControls(relayStatus);
+    if(relay.survival){
+      for(let i=0;i<(relay.solo?1:2);i++){
+        const row=make('div'), label=make('strong');
+        setText(label,'玩家 '+(i+1)+' 道具');
+        row.append(label);
+        for(const [id,item] of Object.entries(survivalItems)){
+          const node=button('',()=>playSurvivalItem(i,id));
+          const shortcut=(i?7:1)+Object.keys(survivalItems).indexOf(id);
+          node.append(make('span',item.label),make('kbd',String(shortcut)));
+          node.dataset.player=i;node.dataset.item=id;
+          row.append(node);
+        }
+        $('survival-controls').append(row);
+      }
+      const help=make('small');
+      setText(help,'防護罩 10 秒 · 飛彈 1 顆 · 子彈無限｜P1：1／2／3'+(relay.solo?'':' · P2：7／8／9'));
+      $('survival-controls').append(help);
+    }
   } else if (stateNow()?.brushSeconds) {
     const state = stateNow();
     const duel = state.duelBrush;
     setText(ui['mode-title'], duel ? '雙人刷分賽' : '單人刷分賽');
     setText(ui['mode-copy'], duel ? '各自穿門和回場，時間到比較進球數。' :
       '全機正面穿過球門得 1 分。得分後回到起飛側，再挑戰下一球。');
-    const format = (duel ? 'duel-' : '') + state.brushSeconds;
-    extra.append(mode === 'lan' ? button('開啟房間', () => openDialog('lan-dialog')) :
-      button('更改計時', () => openDialog(mode === 'brush' ? 'brush-dialog' : 'match-start-dialog', format)));
+    if (mode === 'brush') renderFunControls();
+    if (mode === 'lan') extra.append(button('開啟房間', () => openDialog('lan-dialog')));
   } else if (mode === 'match' || mode === 'lan') {
     const state = stateNow();
     setText(ui['mode-title'], state.brushSeconds ? '刷分賽' : mode === 'lan' ? '聯機比賽' :
@@ -736,11 +891,10 @@ function table(host, header, rows, owned = false) {
   }));
 }
 
-function openDialog(id, matchFormat = '0') {
+function openDialog(id) {
   input.clear();
   const popup = $(id);
   if (id === 'pause-dialog' && mode !== 'lan') local.paused = true;
-  if (id === 'brush-dialog' && !popup.open) $('brush-form').elements.duration.value = String(options.soloBrushSeconds);
   if (id === 'match-start-dialog' && !popup.open) {
     const form = $('match-start-form');
     form.elements.namedItem('pilot-role').value = options.pilotRole === 'defender' ? 'defender' : 'striker';
@@ -748,7 +902,6 @@ function openDialog(id, matchFormat = '0') {
     $('match-profile').value = Object.hasOwn(profiles, options.profileId) ? options.profileId : 'course-3v3';
     $('match-round').value = String(options.setSeconds);
     $('match-advanced').open = false;
-    $('match-format').value = matchFormat;
     updateMatchHelp();
   }
   if (id === 'settings-dialog') {
@@ -782,39 +935,20 @@ document.addEventListener('click', event => {
   const { mode: value, dialog } = node.dataset;
   if (value === 'quick') { if (mode !== 'quick' || quickRun.finished) openDialog('quick-dialog'); }
   else if (value === 'match') openDialog('match-start-dialog');
-  else if (value === 'brush') openDialog('brush-dialog');
   else if (value) openMode(value);
   if (dialog) openDialog(dialog);
   if (node.hasAttribute('data-close')) node.closest('dialog')?.close();
 });
 function updateMatchHelp() {
-  const format = $('match-format').value;
-  const brush = format !== '0';
   const profile = profiles[$('match-profile').value] ?? profiles['course-3v3'];
   const round = $('match-round');
   const role = $('match-start-form').elements.namedItem('pilot-role').value;
-  $('match-play').hidden = brush;
-  $('match-advanced').hidden = brush;
-  $('brush-help').hidden = !brush;
-  setText($('brush-help'), format.startsWith('duel-') ?
-    '分割畫面，各飛一台得分手。時間到比較總進球數，同分為平手。' :
-    '一台得分手、一座球門。得分後回到己方半場，再挑戰下一球。');
-  round.disabled = brush || profile.manual;
+  round.disabled = profile.manual;
   round.closest('label').hidden = round.disabled;
   setText($('match-team-size'), profile.teamSize + ' 對 ' + profile.teamSize);
   setText($('match-settings-summary'), ROLE_NAMES[role] + ' · 每局 ' +
     (profile.manual ? profile.setSeconds : Number(round.value)) / 60 + ' 分鐘');
-  setText($('match-start-form').querySelector('button[type=submit]'), brush ? '開始刷分' : '開始比賽');
 }
-$('brush-form').onsubmit = event => {
-  event.preventDefault();
-  const duration = Number(new FormData(event.currentTarget).get('duration'));
-  options.soloBrushSeconds = duration === 120 ? 120 : 60;
-  saveOptions();
-  $('brush-dialog').close();
-  $('flight-dialog').close();
-  openMode('brush');
-};
 $('quick-start').onclick = startQuick;
 $('quick-retry').onclick = startQuick;
 $('quick-exit').onclick = () => openMode('free');
@@ -822,16 +956,13 @@ $('match-start-form').onchange = updateMatchHelp;
 $('match-start-form').onsubmit = event => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
-  const format = String(data.get('brush-seconds') ?? '0');
-  options.duelBrush = format.startsWith('duel-');
-  options.brushSeconds = Number(format.replace('duel-', ''));
-  if (!options.brushSeconds) {
-    options.pilotRole = data.get('pilot-role');
-    options.matchKind = data.get('match-kind');
-    const profile = data.get('profile');
-    options.profileId = Object.hasOwn(profiles, profile) ? profile : 'course-3v3';
-    if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
-  }
+  options.duelBrush = false;
+  options.brushSeconds = 0;
+  options.pilotRole = data.get('pilot-role');
+  options.matchKind = data.get('match-kind');
+  const profile = data.get('profile');
+  options.profileId = Object.hasOwn(profiles, profile) ? profile : 'course-3v3';
+  if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
   saveOptions();
   $('match-start-dialog').close();
   $('flight-dialog').close();
@@ -1030,11 +1161,39 @@ const controllerMeters = padBindings.map(({ key, name }) => {
   return { key, value, meter };
 });
 
+function renderPadButtons(){
+  const pad=input.pad, bindings=input.padCommands;
+  $('pad-button-settings').replaceChildren(...Object.entries(padCommandLabels).map(([key,label])=>{
+    const row=make('label',label+' '),select=make('select');
+    select.append(make('option','不指定',{value:''}));
+    for(let index=0;index<(pad?.buttons.length??0);index++){
+      const assigned=Object.entries(bindings).find(([other,i])=>other!==key&&i===index);
+      const option=make('option','按鍵 '+(index+1)+(assigned?'（已分配）':''),{value:String(index)});
+      option.disabled=Boolean(assigned);
+      select.append(option);
+    }
+    select.value=String(bindings[key]??'');
+    select.onchange=()=>{
+      const number=select.value===''?null:Number(select.value);
+      const ok=input.bindPadButton(key,number);
+      setText($('pad-button-status'),ok?'已儲存：'+label+(number===null?'不指定':' → 按鍵 '+(number+1)):'未能儲存，請確認按鍵未分配且瀏覽器允許保存設定。');
+      renderPadButtons();
+    };
+    row.append(select);
+    return row;
+  }));
+}
+
 function updateControllerPanel() {
   const pad = input.pad;
   const devices = input.devices;
   const chosen = input.selectedKey;
-  const signature = JSON.stringify([$('pad-player').value, chosen, devices, pad?.axes.length]);
+  const signature=JSON.stringify([$('pad-player').value,chosen,devices,pad?.axes.length,pad?.buttons.length]);
+  $('pad-shortcuts').hidden=!pad?.buttons.length;
+  if(pad?.buttons.length){
+    const down=Array.from(pad.buttons,(b,i)=>b.pressed||b.value>.68?i+1:null).filter(Boolean);
+    setText($('pad-button-live'),down.length?'按下：按鍵 '+down.join('、'):'尚無按鍵按下');
+  }
   if (signature !== controllerSignature) {
     controllerSignature = signature;
     $('pad-device').replaceChildren(make('option', '自動偵測', { value: '' }), ...devices.map(device =>
@@ -1043,6 +1202,7 @@ function updateControllerPanel() {
     $('pad-device').disabled = !devices.length;
     $('pad-pairing').open = !pad;
     renderPadSettings();
+    renderPadButtons();
   }
   const ready = Boolean(input.profile);
   const descriptor = pad ? (pad.id || '遊戲控制器') + ' · ' + pad.axes.length + ' 軸 · ' +
@@ -1178,8 +1338,39 @@ function frame(now) {
     lan.tick(now, null);
     accumulator += dt;
     while (accumulator >= STEP) {
-      if (!briefing && !viewingRules && !(mode === 'brush' && $('brush-dialog').open)) {
-        tickGame(local, { [local.pilotId]: values, [secondPilotId]: partner }, STEP);
+      if (!briefing && !viewingRules) {
+        if(relay?.survival?.crashing&&!blocked&&!local.paused)tickSurvivalCrash(relay,local.drones,STEP);
+        if (!relay || (!blocked && !local.paused && !relay.finished)) {
+          const pre = relay && local.drones.map(p => ({...p.p}));
+          if (relay && relay.ready > 0) {
+            relay.ready=local.drones.every(p=>p.armed) ? Math.max(0,relay.ready-STEP) : 3;
+            if (relay.ready <= 1e-9) {relay.ready=0;relay.go=.65;}
+            accumulator -= STEP;
+            continue;
+          }
+          if (relay) relay.go=Math.max(0,relay.go-STEP);
+          if (!relay || relay.started || local.drones.every(p=>p.armed)) {
+            const elapsed=relay?.survival ? relay.duration-relay.remaining : 0;
+            const first=relay?.survival?survivalControl(values,relay.survival.seats[0].damage,elapsed):values;
+            const rawSecond=relay?.solo&&relay.survival?survivalBotInput(local.drones[1],elapsed,local.drones[0]):partner;
+            const second=relay?.survival?survivalControl(rawSecond,relay.survival.seats[1].damage,elapsed,1):rawSecond;
+            tickGame(local,{[local.pilotId]:first,[secondPilotId]:second},STEP);
+          }
+          if (relay?.survival) tickSurvival(relay,local.drones,STEP,pre,local.field);
+          else if (relay) {
+            if(relay.obstacles){
+              const elapsed=relay.duration-relay.remaining;
+              relay.previousObstacles=movingRelayObstacles(elapsed);
+              relay.activeObstacles=movingRelayObstacles(elapsed+STEP);
+            }
+            tickDuel(relay, pre, local.drones, STEP);
+            const best=relay.solo?relayNet(relay,0):Math.max(relayNet(relay,0),relayNet(relay,1));
+            if (relay.finished && best > relayBest) {
+              relayBest = best;
+              store(relayBestKey(), relayBest);
+            }
+          }
+        }
       }
       accumulator -= STEP;
     }
@@ -1213,6 +1404,8 @@ function frame(now) {
     view.draw(online ? onlineMotion.sample(state, own, now) : state, own, sinceDraw, {
       training: mode === 'training' || mode === 'quick' && !quickRun.finished ? local.training : null,
       hints: mode === 'quick' || course.hints,
+      relayGates: relay && !relay.survival && !relay.finished ? relay.points.slice(0,relay.solo?1:2).map((x,i)=>relayGate(x,i,relay.obstacles)) : null,
+      relayObstacles: relay?.obstacles ? relay.activeObstacles ?? movingRelayObstacles(0) : [], relayContacts: relay?.contact, survival:relay?.survival,
       partner: isShared() ? secondPilotId : undefined, partnerLens: partnerCamera, online });
   }
 }
