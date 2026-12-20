@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Scene, Vector3 } from 'three';
+import { Box3, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { arenaDimensions, createArena } from '../src/models.js';
-import { chasePose, homeGoalPose, splitViewports } from '../src/sim/view.js';
-import { controlDefaults, goalAt, radius, STEP, takeoffArea } from '../src/sim/config.js';
+import { chasePose, HOME_GOAL_FOV, homeGoalPose, splitViewports } from '../src/sim/view.js';
+import { controlDefaults, goalAt, radius, standardGoals, STEP, takeoffArea } from '../src/sim/config.js';
 import { crossedGoal, droneAt, neutral, point, resolveGoalContact } from '../src/sim/flight.js';
 import { doAction, gameCreate, tickGame } from '../src/sim/game.js';
 import { evaluateTraining, levels, newTraining } from '../src/sim/training.js';
@@ -336,6 +336,37 @@ test('home goal camera looks toward midfield from the selected baseline', () => 
   assert.equal(red.eye.z, 0);
   assert.deepEqual(red.target, blue.target);
   assert.deepEqual(homeGoalPose(arenaDimensions), red);
+});
+
+test('behind-goal view includes grounded drones under both goals across viewport shapes', () => {
+  for (const aspect of [16 / 9, 4 / 3, .62, .38, .24]) {
+    for (const [team, goal] of standardGoals(arenaDimensions.length).entries()) {
+      const { eye, target } = homeGoalPose(arenaDimensions, team, aspect);
+      const camera = new PerspectiveCamera(HOME_GOAL_FOV, aspect, .045, 86);
+      camera.position.copy(eye);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      const project = (x, y, z) => new Vector3(x, y, z).project(camera);
+      for (const z of [-.58, 0, .58]) {
+        for (const x of [goal.x, goal.direction * (arenaDimensions.length / 2 - .56)]) {
+          for (const y of [0, .1, .2]) {
+            const p = project(x, y, z);
+            assert.ok(Math.abs(p.x) < .88 && p.y > -.88 && p.y < .88,
+              JSON.stringify({ aspect, team, x, y, z, projected: p.toArray() }));
+          }
+        }
+      }
+      for (const y of [goal.y - goal.outer, goal.y + goal.outer]) {
+        const p = project(goal.x, y, 0);
+        assert.ok(Math.abs(p.y) < .85);
+      }
+      const floor = project(goal.x, .2, 0);
+      const lowerRim = project(goal.x, goal.y - goal.outer, 0);
+      assert.ok(lowerRim.y - floor.y > .20);
+      const farGoal = standardGoals(arenaDimensions.length)[1 - team];
+      assert.ok(Math.abs(project(farGoal.x, farGoal.y, 0).y) < .85);
+    }
+  }
 });
 
 test('two split camera panes share the canvas in landscape and narrow layouts', () => {

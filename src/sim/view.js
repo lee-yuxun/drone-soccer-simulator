@@ -94,11 +94,23 @@ export function pilotSidelinePose(field, aspect = 1) {
   return { eye: vector(0, eyeHeight, halfWidth + clearance), target: vector(0, eyeHeight, 0) };
 }
 
-export function homeGoalPose(field, team = 0) {
+export const HOME_GOAL_FOV = 54;
+export function homeGoalPose(field, team = 0, aspect = 1) {
   const side = team === 1 ? 1 : -1;
-  const height = Math.min(field.height * .7, 2.4);
-  return { eye: vector(side * (field.length / 2 + Math.max(1.14, field.width * .38)), height, 0),
-    target: vector(0, height * 2 / 3, 0) };
+  const baseline = field.length / 2;
+  const eyeHeight = Math.min(field.height * .76, 2.4);
+  const floorInset = .56;
+  const halfV = Math.tan(T.MathUtils.degToRad(HOME_GOAL_FOV / 2));
+  const halfH = halfV * Math.max(.24, aspect);
+  const nearHalfWidth = Math.min(.68, field.width / 2);
+  // Fit the near floor strip and the field beyond it, even in a narrow split-screen pane.
+  const back = Math.max(3.1, field.width * .51, nearHalfWidth / (.72 * halfH),
+    field.width / 2 / (.72 * halfH) - field.length * .88);
+  const low = Math.atan2(-eyeHeight, back + floorInset);
+  const high = Math.atan2(field.height - .18 - eyeHeight, back + 1);
+  const tilt = (low + high) / 2;
+  return { eye: vector(side * (baseline + back), eyeHeight, 0),
+    target: vector(0, eyeHeight + Math.tan(tilt) * (baseline + back), 0) };
 }
 
 export function splitViewports(width, height) {
@@ -353,7 +365,7 @@ export function createView(container) {
       position = vector(0, 7.7 * size * Math.max(1, 1 / paneCamera.aspect), .001);
       look.y = 0;
     } else if (lens === 'goal') {
-      const pose = homeGoalPose(state.field, ownDrone?.team);
+      const pose = homeGoalPose(state.field, ownDrone?.team, paneCamera.aspect);
       position = pose.eye;
       look.copy(pose.target);
     } else if (player && ['follow', 'fpv'].includes(lens)) {
@@ -381,7 +393,7 @@ export function createView(container) {
     } else if (state.field.length > 8) {
       position.z *= 1.11;
     }
-    if (shakeEnabled && !state.duelBrush && !replay && collisionShift > 0 && lens !== 'top' && lens !== 'sideline') {
+    if (shakeEnabled && !state.duelBrush && !replay && collisionShift > 0 && lens !== 'top' && lens !== 'sideline' && lens !== 'goal') {
       const offset = Math.sin(state.time * 95) * collisionShift * .02;
       if (lens === 'follow') position.y += offset;
       else position.x += offset;
@@ -434,7 +446,7 @@ export function createView(container) {
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        const fov = lens === 'sideline' ? PILOT_FOV : state.brushSeconds && lens === 'follow' ? 74 : 44;
+        const fov = lens === 'sideline' ? PILOT_FOV : lens === 'goal' ? HOME_GOAL_FOV : state.brushSeconds && lens === 'follow' ? 74 : 44;
         if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
           paneCamera.fov = fov;
