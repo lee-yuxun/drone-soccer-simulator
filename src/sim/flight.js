@@ -99,6 +99,15 @@ export function resolveGoalContact(drone, goal, bounce) {
   const dx = p.x - goal.x;
   const ry = p.y - goal.y;
   const rz = p.z - goal.z;
+  const bounceRing = (nx, ny, nz) => {
+    const speed = Math.max(0, -(drone.v.x * nx + drone.v.y * ny + drone.v.z * nz));
+    contact(drone, goal.id, nx, ny, nz, bounce);
+    // The normal points from the rim into the drone; motion is the opposite.
+    if (speed >= .38) {
+      const kick = -speed * (1 + bounce);
+      return { x: nx * kick, y: ny * kick, z: nz * kick, offsetY: ry, offsetZ: rz };
+    }
+  };
   const nearX = clamp(dx, -goal.halfDepth, goal.halfDepth);
   const nearRadial = clamp(cam, goal.inner, goal.outer);
   let nx = dx - nearX;
@@ -110,8 +119,7 @@ export function resolveGoalContact(drone, goal, bounce) {
       radialNormal = 0;
       const face = goal.x + nx * (goal.halfDepth + radius);
       p.x = face;
-      contact(drone, goal.id, nx, 0, 0, bounce);
-      return;
+      return bounceRing(nx, 0, 0);
     }
     nx /= separation;
     radialNormal /= separation;
@@ -121,7 +129,7 @@ export function resolveGoalContact(drone, goal, bounce) {
     p.x += nx * correction;
     p.y += ny * correction;
     p.z += nz * correction;
-    contact(drone, goal.id, nx, ny, nz, bounce);
+    return bounceRing(nx, ny, nz);
   }
 }
 

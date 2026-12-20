@@ -51,7 +51,12 @@ export function createOnlineMotion() {
       const before = frames[right - 1];
       const after = frames[right];
       const amount = clamp((displayTime - before.state.time) / (after.state.time - before.state.time), 0, 1);
-      return { ...state, time: displayTime, drones: state.drones.map(drone => {
+      const shownGoalMotion = {};
+      for (const [id, motion] of Object.entries(after.state.goalMotion ?? {})) {
+        const candidate = motion.t <= displayTime ? motion : before.state.goalMotion?.[id];
+        if (candidate) shownGoalMotion[id] = candidate;
+      }
+      return { ...state, time: displayTime, goalMotion: shownGoalMotion, drones: state.drones.map(drone => {
         if (drone.id === own) return drone;
         const older = before.drones.get(drone.id);
         const newer = after.drones.get(drone.id);

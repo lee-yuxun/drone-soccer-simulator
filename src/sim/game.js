@@ -2,6 +2,7 @@ import { controlDefaults, courseDefaults, field, profiles, radius, rolesFor, sec
 import { autopilot, boundDrone, clamp, collideDrones, crossedGoal, distance, droneAt, neutral, point,
   goalCoordinate, resolveGoalContact, stepDrone, turtle } from './flight.js';
 import { evaluateTraining, levels, newTraining, tipDuration } from './training.js';
+import { hitGoalRing } from './goal-motion.js';
 import { newTrace, recordFrame, recordGoal } from './trace.js';
 
 const randomId = () => globalThis.crypto?.randomUUID?.() ?? (Date.now() + '-' + Math.random().toString(36).slice(2));
@@ -34,6 +35,7 @@ export function gameCreate(options = {}) {
     matchKind: duelBrush ? 'versus' : !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
     field: practice?.field ?? { ...field, height: settings?.height === 4 && !profile.manual ? 4 : field.height },
     goals: practice?.goals ?? (soloBrush ? goals.filter(goal => goal.direction > 0) : goals),
+    goalMotion: {},
     controls: { ...controlDefaults, ...controls }, manual: match && profile.manual,
     brushSeconds, soloBrush, duelBrush,
     setSeconds: brushSeconds || (profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds),
@@ -378,7 +380,8 @@ export function tickGame(game, inputs = {}, dt = STEP) {
   for (const drone of live) {
     for (const goal of game.goals) {
       if (game.duelBrush && goal.direction === homeSide(drone.team)) continue;
-      resolveGoalContact(drone, goal, game.controls.bounce);
+      const hit = resolveGoalContact(drone, goal, game.controls.bounce);
+      if (hit) game.goalMotion[goal.id] = hitGoalRing(game.goalMotion[goal.id], game.time, hit);
       if (crossedGoal(drone, goal)) crossings.push({ drone, goal });
       if (game.match && drone.role !== 'striker' && homeSide(drone.team) === goal.direction && !game.penalty) {
         const inside = Math.abs(drone.p.x - goal.x) < .12 && goalCoordinate(drone.p, goal) < goal.inner;
@@ -434,7 +437,7 @@ export function snapshot(game) {
   return {
     id: game.id, mode: game.mode, profileId: game.profileId, brushSeconds: game.brushSeconds,
     soloBrush: game.soloBrush, duelBrush: game.duelBrush,
-    field: game.field, goals: game.goals,
+    field: game.field, goals: game.goals, goalMotion: { ...game.goalMotion },
     phase: game.phase, time: game.time, remaining: game.penalty?.lasts ?? game.remaining,
     setNumber: game.setNumber, score: game.score, blocked: game.blocked, wins: game.wins, sets: game.sets,
     teamNames: game.options.teamNames,

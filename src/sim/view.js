@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { arenaDimensions, createArena, createDrone } from '../models.js';
 import { angleDelta } from './flight.js';
+import { createGoalDisplay } from './goal-display.js';
 
 const vector = (x, y, z) => new T.Vector3(x, y, z);
 const teamColors = [0xff4e59, 0x3d91ff];
@@ -77,6 +78,20 @@ export function chasePose(position, yaw, field) {
   const target = position.clone().addScaledVector(forward, .38 * distance);
   target.y += .085;
   return { eye, target };
+}
+
+export const PILOT_FOV = 48;
+export function pilotSidelinePose(field, aspect = 1) {
+  // Stable pilot position outside the long side of the cage. No drone yaw or
+  // shake enters this camera, so turning the aircraft never rotates the court.
+  const eyeHeight = Math.min(1.65, field.height * .65);
+  const halfV = Math.tan(T.MathUtils.degToRad(PILOT_FOV / 2));
+  const halfH = halfV * Math.max(.3, aspect);
+  const halfLength = field.length / 2;
+  const halfWidth = field.width / 2;
+  const rise = Math.max(eyeHeight, field.height - eyeHeight);
+  const clearance = Math.max(halfLength / halfH, rise / halfV) * 1.13 + .22;
+  return { eye: vector(0, eyeHeight, halfWidth + clearance), target: vector(0, eyeHeight, 0) };
 }
 
 export function homeGoalPose(field, team = 0) {
@@ -207,11 +222,9 @@ export function createView(container) {
     const blue = arena.getObjectByName('Blue goal');
     visibleGoals = [];
     for (const target of state.goals) {
-      const template = target.direction < 0 ? red : blue;
-      const goal = template.clone();
-      goal.position.set(target.x, target.y, target.z);
-      arena.add(goal);
-      visibleGoals.push({ direction: target.direction, mesh: goal });
+      const goal = createGoalDisplay(target, state.field);
+      arena.add(goal.mesh);
+      visibleGoals.push(goal);
     }
     // Keep source meshes owned by the arena for disposal.
     red.visible = false;
@@ -332,7 +345,11 @@ export function createView(container) {
     let position = vector(4.2, 3.8, 7.7).multiplyScalar(size * overviewFit);
     if (isPrimary) orbit.enabled = lens === 'orbit';
     if (lens === 'orbit' && !cameraDirty) { orbit.update(); return; }
-    if (lens === 'top') {
+    if (lens === 'sideline') {
+      const pose = pilotSidelinePose(state.field, paneCamera.aspect);
+      position = pose.eye;
+      look.copy(pose.target);
+    } else if (lens === 'top') {
       position = vector(0, 7.7 * size * Math.max(1, 1 / paneCamera.aspect), .001);
       look.y = 0;
     } else if (lens === 'goal') {
@@ -364,7 +381,7 @@ export function createView(container) {
     } else if (state.field.length > 8) {
       position.z *= 1.11;
     }
-    if (shakeEnabled && !state.duelBrush && !replay && collisionShift > 0 && lens !== 'top') {
+    if (shakeEnabled && !state.duelBrush && !replay && collisionShift > 0 && lens !== 'top' && lens !== 'sideline') {
       const offset = Math.sin(state.time * 95) * collisionShift * .02;
       if (lens === 'follow') position.y += offset;
       else position.x += offset;
@@ -400,6 +417,7 @@ export function createView(container) {
       if (!width || !height) return;
       replay = playingReplay;
       changeField(state, training?.level);
+      for (const goal of visibleGoals) goal.draw(state.goalMotion?.[goal.id], state.time);
       setMarkers(training, hints);
       updateDrones(state.drones, state.time, dt, online, own);
       const panes = partner ? splitViewports(width, height) : [[0, 0, width, height]];
@@ -410,12 +428,13 @@ export function createView(container) {
         cameraDirty = true;
       }
       renderer.setScissorTest(Boolean(partner));
+      const foregroundPillar = arena.getObjectByName('Near sideline centre pillar');
       for (const [index, bounds] of panes.entries()) {
         const paneCamera = index ? secondCamera : camera;
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        const fov = state.brushSeconds && lens === 'follow' ? 74 : 44;
+        const fov = lens === 'sideline' ? PILOT_FOV : state.brushSeconds && lens === 'follow' ? 74 : 44;
         if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
           paneCamera.fov = fov;
@@ -426,9 +445,12 @@ export function createView(container) {
         const isolated = state.duelBrush && Boolean(partner);
         setVisibility(state.drones, actor, lens, isolated);
         for (const { direction, mesh } of visibleGoals) mesh.visible = !isolated || direction === (index ? -1 : 1);
+        // The virtual pilot stands behind this thick support; do not let it hide play.
+        foregroundPillar.visible = lens !== 'sideline';
         cameraStep(state, actor, dt, lens, paneCamera, index ? secondTarget : orbit.target, index === 0);
         renderer.render(world, paneCamera);
       }
+      foregroundPillar.visible = true;
       renderer.setScissorTest(false);
       cameraDirty = false;
       if (shakeEnabled && !replay) collisionShift = Math.max(0, collisionShift - dt * 4);

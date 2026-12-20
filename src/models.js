@@ -154,8 +154,9 @@ export function createArena(scene, dimensions = arenaDimensions, { meshNet = tru
       [v(offset * .19, .29, 0), v(offset * .48, top - goalCenterHeight, 0)]);
     rods(goal, 'Quick release hanging straps', cord, straps, .008);
   }
-  rods(frame, 'White centre pillars', white,
-    [-z, z].map(f => [v(0, r, f), v(0, top, f)]), r, 24);
+  const centrePillars = group(frame, 'White centre pillars');
+  rods(centrePillars, 'Far sideline centre pillar', white, [[v(0, r, -z), v(0, top, -z)]], r, 24);
+  rods(centrePillars, 'Near sideline centre pillar', white, [[v(0, r, z), v(0, top, z)]], r, 24);
 
   const net = [];
   const nx = Math.ceil((length + 2 * r) / .10);
