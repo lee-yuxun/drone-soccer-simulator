@@ -195,7 +195,8 @@ try {
   assert.equal(await evaluate("document.querySelector('#key-settings-p2 button').textContent"), 'I');
   await click('#settings-dialog [data-close]');
   await tap('KeyZ', 'z', 90);
-  await waitUntil("document.getElementById('time-label').textContent.includes('SET 1')", 'Reset versus did not restart');
+  await waitUntil("document.getElementById('altitude-p2').textContent === '0.10' && Number(document.getElementById('red-score').textContent) === 0 && Number(document.getElementById('blue-score').textContent) === 0", 'Reset versus did not return both players to the starting state');
+  await waitUntil("document.getElementById('time-label').textContent.includes('SET 1')", 'Restart did not reach playable SET 1');
   await evaluate(`
     window.twinPads = [0,1].map(index => ({id:'同型號控制器', index, mapping:'standard', connected:true,
       axes:[0,0,0,0], buttons:Array.from({length:6},()=>({pressed:false}))}));
@@ -276,7 +277,7 @@ try {
   await click('#lan-dialog [data-close]');
   await click('[data-mode=free]');
   await select('camera', 'goal');
-  await waitUntil("document.querySelector('#camera').selectedOptions[0].textContent === '我方球門後方'", 'Home goal view is missing');
+  await waitUntil("document.querySelector('#camera').selectedOptions[0].value === 'goal'", 'Home goal view is missing');
   await command('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   for (const [width, height, name] of [[390, 844, 'narrow'], [844, 390, 'landscape'], [834, 1194, 'tablet']]) {
     await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: true });

@@ -176,6 +176,8 @@
 <dialog id="match-start-dialog" aria-labelledby="match-start-title">
   <div class="dialog-head"><h2 id="match-start-title">對戰</h2><button type="button" data-close>取消</button></div>
   <form id="match-start-form">
+    <label class="match-duration">對戰模式 <select name="profile" id="match-profile"><option value="duel-1v1">1 對 1 · 球機 vs 守門</option><option value="course-3v3" selected>3 對 3</option><option value="course-5v5">5 對 5</option><option value="fai-f9ab-2026">3 對 3 · 手動規則</option></select></label>
+    <p class="match-note" id="duel-help" hidden>同一台電腦分割畫面。球機至少進一球就贏；守門方守到時間結束未失球就贏。</p>
     <fieldset id="match-play" class="match-roles">
       <legend id="match-team-size">3 對 3</legend>
       <label><input type="radio" name="match-kind" value="solo" checked><span><strong>單機單人對戰</strong><small>一人飛行，AI 補上兩隊空位。</small></span></label>
@@ -185,7 +187,6 @@
     <details id="match-advanced">
       <summary><span>進階設定</span><small id="match-settings-summary"></small></summary>
       <div class="match-config">
-        <label class="match-duration">場地規格 <select name="profile" id="match-profile"><option value="course-3v3">3 對 3</option><option value="course-5v5">5 對 5</option><option value="fai-f9ab-2026">3 對 3 · 手動規則</option></select></label>
         <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
         <fieldset class="brush-duration">
           <legend>玩家 1 的角色</legend>
@@ -266,10 +267,32 @@
     <button type="button" id="pad-cancel" hidden>取消校正</button>
   </div>
   <p id="pad-detect" role="status"></p>
+  <div class="settings-device">
+    <div><strong>遙控器功能綁定</strong>
+      <label class="pad-device">要設定的功能
+        <select id="pad-learn-command"><option value="arm">解鎖／上鎖馬達</option><option value="reset">重設（同 Z）</option><option value="turtle">翻正</option><option value="shield">防護罩（生存賽）</option><option value="burst">飛彈（生存賽遊戲道具）</option><option value="pulse">子彈（生存賽遊戲道具）</option></select>
+      </label>
+      <small id="pad-learn-current"></small>
+      <p id="pad-arm-status" role="status">可按實體鍵或扳動撥桿，不必查編號。</p></div>
+    <div class="button-row">
+      <button type="button" id="pad-arm-learn" disabled>偵測按鍵／撥桿</button>
+      <button type="button" id="pad-arm-clear" hidden>清除此功能的綁定</button>
+      <button type="button" class="primary" id="pad-arm-confirm" hidden>確認使用這個鍵</button>
+      <button type="button" id="pad-arm-cancel" hidden>取消按鍵設定</button>
+    </div>
+  </div>
   <details id="pad-shortcuts" open hidden><summary>遙控器按鍵設定</summary>
     <p>按一下實體鍵查看編號，再選擇要用的按鍵。按住不會重複觸發。道具鍵只在生存賽生效。</p>
     <div id="pad-button-settings" class="form-grid"></div><small id="pad-button-live"></small>
     <p id="pad-button-status" role="status"></p>
+  </details>
+  <details id="pad-usb-monitor">
+    <summary>檢查遙控器 USB 訊號</summary>
+    <p>選對玩家和遙控器。讓飛行搖桿保持不動，按下記錄後，一次只操作一個按鍵或撥桿。不要用電源鍵。</p>
+    <button type="button" id="pad-monitor-start" disabled>記錄目前位置並開始監看</button>
+    <p id="pad-monitor-count"></p>
+    <p id="pad-monitor-events" role="status"></p>
+    <p>GX12：在 EdgeTX 的獨立模擬器模型裡，先將要用的按鍵或開關分配到輸出通道，再選 USB Joystick。沒有輸出訊號的鍵無法綁定。</p>
   </details>
   <div id="pad-meters" class="pad-meters" aria-label="即時四軸輸入" hidden></div>
   <details id="pad-advanced" hidden><summary>手動軸向與死區</summary>

@@ -14,6 +14,7 @@ export const radius = .10;
 
 export const profiles = Object.freeze({
   'fai-f9ab-2026': { name: 'F9A-B 手動規則練習', teamSize: 3, ...field, setSeconds: 180, breakSeconds: 120, manual: true },
+  'duel-1v1': { name: '1v1 攻防', teamSize: 1, ...field, setSeconds: 60, breakSeconds: 0, manual: false },
   'course-3v3': { name: '課程 3v3', teamSize: 3, ...field, setSeconds: 180, breakSeconds: 120, manual: false },
   'course-5v5': { name: '課程 5v5', teamSize: 5, ...field, setSeconds: 180, breakSeconds: 120, manual: false },
 });

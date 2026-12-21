@@ -597,3 +597,21 @@ test('two-minute same-device score attack records a draw without overtime', () =
   assert.equal(game.events.at(-1).type, 'finished');
   assert.equal(game.events.at(-1).team, null);
 });
+
+test('1v1 is local split-screen attack versus defence with 1, 2 or 3 minute rounds', () => {
+  for (const seconds of [60, 120, 180]) {
+    const game = gameCreate({mode:'match', profileId:'duel-1v1', pilotRole:'defender', settings:{setSeconds:seconds}});
+    assert.equal(game.matchKind, 'versus');
+    assert.equal(game.setSeconds,seconds);
+    assert.deepEqual(game.drones.map(d=>[d.role,d.ai]),[['defender',false],['striker',false]]);
+  }
+  for (const scoringTeam of [null, 1]) {
+    const game = gameCreate({mode:'match', profileId:'duel-1v1', pilotRole:'defender', settings:{setSeconds:60}});
+    run(game,3.1);
+    if(scoringTeam !== null) game.score[scoringTeam]=1;
+    game.remaining=.01;
+    run(game,.15);
+    assert.equal(game.phase,'finished');
+    assert.deepEqual(game.wins,scoringTeam===null?[1,0]:[0,1]);
+  }
+});

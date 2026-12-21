@@ -399,3 +399,5 @@ body[data-device-licenses] .product-demo-binding { display:none; }
 #survival-controls button:disabled{opacity:.57}
 
 #survival-controls button kbd{margin-inline-start:.45rem;font-size:.78em}
+
+#match-start-form [hidden] { display: none !important; }

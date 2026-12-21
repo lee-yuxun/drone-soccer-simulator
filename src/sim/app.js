@@ -3,7 +3,7 @@ import { mountDevice } from './device.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
-import { padBindings, padCommandLabels, padInstruction, padValues } from './gamepad.js';
+import { changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
 import { createView } from './view.js';
@@ -70,6 +70,7 @@ let last = performance.now();
 let lastHud = 0;
 let lastDraw = 0;
 let controllerSignature;
+let armLearning;
 let calibrationState;
 let localPausedBeforeReplay = false;
 let timing = {};
@@ -349,7 +350,12 @@ document.addEventListener('keydown',event=>{
   event.stopImmediatePropagation();
   if(!event.repeat)playSurvivalItem(...use);
 },true);
-function action(name, player = 1) {
+function action(name, player = 1, desiredArmed) {
+  if (name === 'arm' && typeof desiredArmed === 'boolean') {
+    const state = stateNow();
+    const drone = state.drones.find(drone => drone.id === (player === 2 ? secondPilotId : ownNow()));
+    if (!drone || drone.armed === desiredArmed) return;
+  }
   audio.enable();
   if (Object.hasOwn(survivalItems,name)) {
     if (!relay?.solo || player === 1) playSurvivalItem(player-1,name);
@@ -439,6 +445,7 @@ function titleForState(state) {
   if (state.phase === 'finished') {
     if (state.soloBrush) return '挑戰完成 · ' + state.score[0] + ' 分';
     const winner = state.wins[0] > state.wins[1] ? 0 : 1;
+    if (state.attackDuel) return state.teamNames[winner] + '獲勝　' + state.score.join(' : ');
     if (state.brushSeconds) {
       const names = state.duelBrush ? pilotNames : state.teamNames ?? TEAM_NAMES;
       const result = state.score[0] === state.score[1] ? '平手' : names[winner] + ' 獲勝';
@@ -464,7 +471,7 @@ function updateHud(now) {
   setText(ui['blue-score'], relay?.survival ? relay.survival.seats[1].damage+'%' : String(relay ? relay.solo ? relay.penalties[0] : relayNet(relay,1) : state.score[1]).padStart(2, '0'));
   const competitive = state.match || mode === 'lan';
   const remaining = mode === 'lan' ? state.remaining : state.penalty?.lasts ?? state.remaining;
-  const timerLabel = phaseName(state.phase) ?? (state.brushSeconds ? '刷分賽 · 剩餘時間' : competitive ? 'SET ' + state.setNumber + ' · 局勝 ' +
+  const timerLabel = phaseName(state.phase) ?? (state.brushSeconds ? '刷分賽 · 剩餘時間' : state.attackDuel ? '攻防 · 剩餘時間' : competitive ? 'SET ' + state.setNumber + ' · 局勝 ' +
     state.wins.join('–') : training ? '訓練剩餘' : '飛行時間');
   const timerValue = competitive || state.phase === 'countdown' ? Math.ceil(Math.max(0, remaining ?? 0)) :
     training ? Math.ceil(Math.max(0, training.level.limit * training.settings.timeScale - training.elapsed)) : state.time;
@@ -552,10 +559,10 @@ function updateHud(now) {
   for (const id of ['camera-p2-panel', 'role-p2', 'telemetry-p2']) $(id).hidden = !split;
   $('shared-hud').hidden = !partner;
   if (partner) {
-    setText($('shared-status'), '玩家 2 · ' + (state.duelBrush ? '得分手' : TEAM_NAMES[partner.team] + ' ' + ROLE_NAMES[partner.role]) +
+    setText($('shared-status'), '玩家 2 · ' + (state.duelBrush ? '得分手' : teamNames[partner.team] + ' ' + ROLE_NAMES[partner.role]) +
       ' · 高度 ' + partner.p.y.toFixed(2) + ' m');
     setText($('role-p2'), state.duelBrush ? pilotNames[1] + ' · ' + (state.blocked[1] ? '回己方半場' : '得分手') :
-      '玩家 2 · ' + TEAM_NAMES[partner.team] + ' · ' + ROLE_NAMES[partner.role]);
+      '玩家 2 · ' + teamNames[partner.team] + ' · ' + ROLE_NAMES[partner.role]);
     $('role-p2').style.color = partner.team === 1 ? 'var(--blue)' : '';
     setText($('altitude-p2'), partner.p.y.toFixed(2));
     setText($('speed-p2'), Math.hypot(...Object.values(partner.v)).toFixed(2));
@@ -696,7 +703,7 @@ function matchOptions(target, includeSize = false) {
     value => lan.size(Number(value)), 'room-size'),
   optionMenu('賽制', matchFormats, 0, value => lan.brush(Number(value)), 'room-brush'));
   items.push(
-    optionMenu('規則設定', Object.entries(profiles).map(([id, profile]) => [id, profile.name]),
+    optionMenu('規則設定', Object.entries(profiles).filter(([id]) => id !== 'duel-1v1').map(([id, profile]) => [id, profile.name]),
       options.profileId, value => { options.profileId = value; saveOptions(); }),
     optionMenu('AI 難度', [['easy','簡單'], ['normal','中等'], ['hard','困難']],
       options.difficulty, value => { options.difficulty = value; saveOptions(); }),
@@ -804,14 +811,15 @@ function renderMode() {
   } else if (mode === 'match' || mode === 'lan') {
     const state = stateNow();
     setText(ui['mode-title'], state.brushSeconds ? '刷分賽' : mode === 'lan' ? '聯機比賽' :
-      local.teamSize + ' 對 ' + local.teamSize + ' · ' + matchNames[local.matchKind]);
-    setText(ui['mode-copy'], (profiles[state.profileId]?.name ?? '') + (state.brushSeconds ? ' · 限時單局，以進球數決定勝負。' : ' · 先贏兩局。') +
+      local.attackDuel ? '1 對 1 · 球機 vs 守門' : local.teamSize + ' 對 ' + local.teamSize + ' · ' + matchNames[local.matchKind]);
+    setText(ui['mode-copy'], (profiles[state.profileId]?.name ?? '') + (state.attackDuel ? ' · 球機至少進一球就贏；零失球則守門方獲勝。' : state.brushSeconds ? ' · 限時單局，以進球數決定勝負。' : ' · 先贏兩局。') +
       (mode === 'match' ? isShared() ? ' 兩位玩家各有自己的飛行視角。' : ' AI 訓練輔助。' : ' 由房主伺服器同步。'));
     timing.sets = make('p');
     timing.penalties = make('p');
     timing.analysis = button('檢視進球軌跡', () => openDialog('replay-dialog'));
     extra.append(timing.sets, timing.penalties, timing.analysis);
-    if (mode === 'match') {
+    if (mode === 'match' && local.attackDuel) extra.append(button('切換角色或時間', () => openDialog('match-start-dialog')));
+    if (mode === 'match' && !local.attackDuel) {
       const details = make('details');
       details.append(make('summary', '比賽設定'));
       const box = make('div');
@@ -901,7 +909,7 @@ function openDialog(id) {
     form.elements.namedItem('match-kind').value = Object.hasOwn(matchNames, options.matchKind) ? options.matchKind : 'solo';
     $('match-profile').value = Object.hasOwn(profiles, options.profileId) ? options.profileId : 'course-3v3';
     $('match-round').value = String(options.setSeconds);
-    $('match-advanced').open = false;
+    $('match-advanced').open = options.profileId === 'duel-1v1';
     updateMatchHelp();
   }
   if (id === 'settings-dialog') {
@@ -943,6 +951,16 @@ function updateMatchHelp() {
   const profile = profiles[$('match-profile').value] ?? profiles['course-3v3'];
   const round = $('match-round');
   const role = $('match-start-form').elements.namedItem('pilot-role').value;
+  const duel = profile.teamSize === 1;
+  const kinds = $('match-start-form').elements.namedItem('match-kind');
+  $('duel-help').hidden = !duel;
+  for (const input of kinds) {
+    input.disabled = duel && input.value !== 'versus';
+    input.closest('label').hidden = input.disabled;
+  }
+  if (duel) kinds.value = 'versus';
+  for (const option of round.options) option.hidden = option.disabled = duel && Number(option.value) > 180;
+  if (duel && !['60', '120', '180'].includes(round.value)) round.value = '60';
   round.disabled = profile.manual;
   round.closest('label').hidden = round.disabled;
   setText($('match-team-size'), profile.teamSize + ' 對 ' + profile.teamSize);
@@ -952,7 +970,10 @@ function updateMatchHelp() {
 $('quick-start').onclick = startQuick;
 $('quick-retry').onclick = startQuick;
 $('quick-exit').onclick = () => openMode('free');
-$('match-start-form').onchange = updateMatchHelp;
+$('match-start-form').onchange = event => {
+  if (event.target.id === 'match-profile' && event.target.value === 'duel-1v1') $('match-advanced').open = true;
+  updateMatchHelp();
+};
 $('match-start-form').onsubmit = event => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);
@@ -975,7 +996,7 @@ $('reset-keys-p2').onclick = () => {
   input.keyButtons($('key-settings-p2'), $('key-settings-p2-status'));
   setText($('key-settings-p2-status'), '已還原玩家 2 的預設鍵位。');
 };
-$('controller-dialog').addEventListener('close', () => input.cancel());
+$('controller-dialog').addEventListener('close', () => { resetArmLearning(); input.cancel(); });
 for (const id of ['arm', 'reset', 'turtle', 'stop', 'pause']) $(id).onclick = () => { action(id); $(id).blur(); };
 $('restart-run').onclick = () => { $('pause-dialog').close(); restartCurrent(); };
 $('return-free').onclick = () => { $('pause-dialog').close(); openMode('free'); };
@@ -1162,7 +1183,7 @@ const controllerMeters = padBindings.map(({ key, name }) => {
 });
 
 function renderPadButtons(){
-  const pad=input.pad, bindings=input.padCommands;
+  const pad=input.pad, bindings=input.padCommands, switches=input.padSwitches;
   $('pad-button-settings').replaceChildren(...Object.entries(padCommandLabels).map(([key,label])=>{
     const row=make('label',label+' '),select=make('select');
     select.append(make('option','不指定',{value:''}));
@@ -1172,6 +1193,7 @@ function renderPadButtons(){
       option.disabled=Boolean(assigned);
       select.append(option);
     }
+    if (switches[key]) select.options[0].textContent = '已使用撥桿（選按鍵可替換）';
     select.value=String(bindings[key]??'');
     select.onchange=()=>{
       const number=select.value===''?null:Number(select.value);
@@ -1184,10 +1206,135 @@ function renderPadButtons(){
   }));
 }
 
+const padButtonStates = pad => Array.from(pad?.buttons ?? [], b => Boolean(b.pressed || b.value > .68));
+const armText = '可按實體鍵或扳動撥桿，不必查編號；若沒反應，請用下方 USB 訊號監看。';
+function resetArmLearning(message = armText) {
+  armLearning = undefined;
+  $('pad-arm-confirm').hidden = true;
+  $('pad-arm-cancel').hidden = true;
+  setText($('pad-arm-status'), message);
+}
+function updateArmLearning(pad, running) {
+  const player = $('pad-player').value;
+  $('pad-arm-learn').disabled = !(pad?.buttons.length || input.profile) || Boolean(running) || Boolean(armLearning);
+  const command = $('pad-learn-command').value;
+  $('pad-arm-clear').hidden = !(input.padSwitches[command] || Number.isInteger(input.padCommands[command])) || Boolean(armLearning);
+  $('pad-learn-command').disabled = Boolean(armLearning);
+  const assigned = input.padSwitches[command] ? '撥桿' : Number.isInteger(input.padCommands[command]) ? '按鍵 ' + (input.padCommands[command] + 1) : '未指定';
+  setText($('pad-learn-current'), '目前設定：' + assigned);
+  if (!armLearning) return;
+  if (!pad || running || player !== armLearning.player || input.selectedKey !== armLearning.key) {
+    resetArmLearning('控制器已切換或離線。請重新設定。');
+    return;
+  }
+  const states = padButtonStates(pad);
+  const edges = padPressEdges(armLearning.previous, states, document.hidden);
+  armLearning.previous = states;
+  if (armLearning.candidate !== undefined || document.hidden) return;
+  if (edges.length > 1) {
+    setText($('pad-arm-status'), '一次只按一個實體鍵。請重試。');
+    return;
+  }
+  if (edges.length === 1) {
+    const index = edges[0];
+    if (Object.entries(input.padCommands).some(([name, number]) => name !== command && number === index)) {
+      setText($('pad-arm-status'), '這個鍵已有其他用途。請按另一個鍵。');
+      return;
+    }
+    armLearning.candidate = index;
+    setText($('pad-arm-status'), '玩家 ' + player + ' 已偵測到按鍵 ' + (index + 1) + '，請確認。');
+  } else {
+    const axes = changedArmAxes(pad, input.profile, armLearning.baseline);
+    if (axes.length !== 1) {
+      armLearning.stable = undefined;
+      return;
+    }
+    const [candidate] = axes;
+    const now = performance.now(), stable = armLearning.stable;
+    if (stable?.axis !== candidate.axis || Math.abs(stable.on - candidate.on) > .12) {
+      armLearning.stable = { ...candidate, since: now };
+      return;
+    }
+    if (now - stable.since < 180) return;
+    if (Object.entries(input.padSwitches).some(([name, value]) => name !== command && value.axis === candidate.axis)) {
+      setText($('pad-arm-status'), '這支撥桿已有其他用途。請換一支。');
+      return;
+    }
+    armLearning.candidate = candidate;
+    setText($('pad-arm-status'), '玩家 ' + player + ' 已偵測到撥桿。' +
+      (command === 'arm' ? '這個位置是解鎖，原本位置是上鎖。' : '扳到這個位置觸發一次，扳回後可再次使用。'));
+  }
+  $('pad-arm-confirm').hidden = false;
+}
+$('pad-learn-command').onchange = () => { resetArmLearning(); updateControllerPanel(); };
+$('pad-arm-learn').onclick = () => {
+  const pad = input.pad;
+  if (!pad || !(pad.buttons.length || input.profile)) return;
+  const command = $('pad-learn-command').value;
+  armLearning = { command, player: $('pad-player').value, key: input.selectedKey, previous: padButtonStates(pad), baseline: [...pad.axes] };
+  $('pad-arm-cancel').hidden = false;
+  setText($('pad-arm-status'), input.profile ? '請按玩家 ' + armLearning.player + ' 的實體鍵，或把撥桿從原位扳到觸發位置並停住。不要移動飛行搖桿。' : '請按玩家 ' + armLearning.player + ' 的遙控器實體鍵。若要用撥桿，請先完成四軸校正。');
+  updateControllerPanel();
+};
+$('pad-arm-confirm').onclick = () => {
+  const attempt = armLearning;
+  if (!attempt || attempt.candidate === undefined) return;
+  if (attempt.player !== $('pad-player').value || attempt.key !== input.selectedKey ||
+      !(typeof attempt.candidate === 'number' ? input.bindPadButton(attempt.command, attempt.candidate) : input.bindPadSwitch(attempt.command, attempt.candidate))) {
+    resetArmLearning('未能儲存。請確認控制器仍連線、按鍵未重複，再試一次。');
+  } else {
+    resetArmLearning('已儲存玩家 ' + attempt.player + ' 的「' + padCommandLabels[attempt.command] + '」。');
+    renderPadButtons();
+  }
+  updateControllerPanel();
+};
+$('pad-arm-clear').onclick = () => {
+  const command = $('pad-learn-command').value;
+  resetArmLearning(input.bindPadButton(command, null) ? '已移除此功能的遙控器設定。' : '未能移除設定。');
+  renderPadButtons();
+  updateControllerPanel();
+};
+$('pad-arm-cancel').onclick = () => {
+  resetArmLearning('已取消，原有設定不變。');
+  updateControllerPanel();
+};
+
+let padMonitor;
+$('pad-monitor-start').onclick = () => {
+  const pad = input.pad;
+  if (!pad) return;
+  padMonitor = { key: input.selectedKey, axes: [...pad.axes], buttons: padButtonStates(pad), events: new Set() };
+  updatePadMonitor(pad, input.selectedKey);
+};
+function updatePadMonitor(pad, key) {
+  if (!$('pad-usb-monitor').open) return;
+  $('pad-monitor-start').disabled = !pad;
+  setText($('pad-monitor-count'), pad ? '瀏覽器收到：' + pad.axes.length + ' 個軸、' + pad.buttons.length + ' 個按鍵欄位。' : '瀏覽器目前沒有收到這支控制器。');
+  if (!pad || padMonitor?.key !== key) {
+    padMonitor = undefined;
+    setText($('pad-monitor-events'), pad ? '尚未開始監看。' : '控制器中斷或未選定。');
+    return;
+  }
+  if (!padMonitor || document.hidden) return;
+  const buttons = padButtonStates(pad);
+  for (const i of padPressEdges(padMonitor.buttons, buttons, false)) padMonitor.events.add('按鍵 ' + (i + 1));
+  padMonitor.buttons = buttons;
+  for (const [i, value] of pad.axes.entries()) {
+    if (Math.abs(value - padMonitor.axes[i]) < .25) continue;
+    const kind = !input.profile ? '未校正' : input.profile.axes.includes(i) ? '飛行軸，不綁定' :
+      Math.abs(value - padMonitor.axes[i]) < .65 ? '變化太小，請扳到底' : '可嘗試綁定';
+    padMonitor.events.add('軸 ' + (i + 1) + '（' + kind + '）');
+  }
+  setText($('pad-monitor-events'), padMonitor.events.size ?
+    '本次已看到：' + [...padMonitor.events].join('、') : '監看中，尚未看到新的按鍵或明顯的軸變化。');
+}
+$('pad-usb-monitor').ontoggle = () => { padMonitor = undefined; updatePadMonitor(input.pad, input.selectedKey); };
+
 function updateControllerPanel() {
   const pad = input.pad;
   const devices = input.devices;
   const chosen = input.selectedKey;
+  updatePadMonitor(pad, chosen);
   const signature=JSON.stringify([$('pad-player').value,chosen,devices,pad?.axes.length,pad?.buttons.length]);
   $('pad-shortcuts').hidden=!pad?.buttons.length;
   if(pad?.buttons.length){
@@ -1210,12 +1357,13 @@ function updateControllerPanel() {
   setText($('pad-description'), descriptor || '等待控制器。配對後請動一下搖桿或按鍵。');
   const calibration = input.calibration;
   const running = calibration && !calibration.done && !calibration.error;
-  $('pad-calibrate').disabled = !pad || pad.axes.length < 4 || Boolean(running);
+  $('pad-calibrate').disabled = !pad || pad.axes.length < 4 || Boolean(running) || Boolean(armLearning);
+  updateArmLearning(pad, running);
   $('pad-cancel').hidden = !running;
   $('pad-meters').hidden = !pad || !ready;
   $('pad-advanced').hidden = !pad || Boolean(running);
   if (calibration) {
-    const state = calibration.error || (calibration.done ? '四軸校正完成。移動搖桿可查看即時輸入。' :
+    const state = calibration.error || (calibration.done ? '四軸校正完成。下一步可設定解鎖與道具鍵。' :
       calibration.returning ? '把搖桿放回中央。' : (calibration.axes.length + 1) + '／4　' +
         padInstruction(calibration.axes.length, controls.stickMode) + '，其他搖桿保持置中。');
     if (calibrationState !== state) {
@@ -1260,16 +1408,19 @@ function renderPadSettings() {
   $('pad-settings').replaceChildren(range(profile, 'deadzone', '搖桿死區', 0, .3, .01, save), ...widgets);
 }
 $('pad-device').onchange = () => {
+  resetArmLearning();
   input.choosePad($('pad-device').value);
   setText($('pad-detect'), '');
 };
 $('pad-player').onchange = () => {
+  resetArmLearning();
   input.selectCalibrationPlayer(Number($('pad-player').value));
   calibrationState = undefined;
   setText($('pad-detect'), '');
   updateControllerPanel();
 };
 $('pad-calibrate').onclick = () => {
+  resetArmLearning();
   if (!input.startCalibration()) return;
   calibrationState = undefined;
   updateControllerPanel();

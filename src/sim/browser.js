@@ -1,6 +1,6 @@
 import { clamp, neutral } from './flight.js';
 import { controlDefaults, firstPilotKeys, secondPilotActions } from './config.js';
-import { padCommands, padPressEdges, padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
+import { armSwitchPosition, validArmSwitch, padCommands, padPressEdges, padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
 
 export const $ = id => document.getElementById(id);
 export function make(tag, text = '', attrs = {}) {
@@ -106,6 +106,9 @@ export function makeInput(settings, action, save) {
   const manualPads = [false, false];
   const assignedPads = [null, null];
   const previousButtons = [[], []];
+  const previousSwitches = [{}, {}];
+  const auxiliaryActions = ['arm', 'reset', 'turtle', 'shield', 'burst', 'pulse'];
+  const switchFor = (map, name) => name === 'arm' ? map.armSwitch : map.itemSwitches?.[name];
   const padShortcuts = read('pad-button-bindings', {});
   const padShortcutKey = (slot, pad) => JSON.stringify([slot, pad.id]);
   const bindingsFor = (slot,pad) => padShortcuts[padShortcutKey(slot,pad)] ?? {};
@@ -263,6 +266,21 @@ export function makeInput(settings, action, save) {
         if (edges.includes(index)) action(name,slot+1);
       }
       previousButtons[slot] = states;
+      const map = pad ? bindingsFor(slot, pad) : {};
+      const profile = profileFor(pad), suspended = changed[slot] || blocked || document.hidden;
+      for (const name of auxiliaryActions) {
+        const value = switchFor(map, name);
+        if (!validArmSwitch(pad, profile, value)) {
+          previousSwitches[slot][name] = null;
+          continue;
+        }
+        const prev = suspended ? null : previousSwitches[slot][name] ?? null;
+        const next = armSwitchPosition(value, pad.axes[value.axis], prev);
+        previousSwitches[slot][name] = suspended ? null : next;
+        if (prev !== null && next !== null && next !== prev && (name === 'arm' || next)) {
+          action(name, slot + 1, name === 'arm' ? next : undefined);
+        }
+      }
     }
     if (blocked) {
       clearTouch();
@@ -316,8 +334,31 @@ export function makeInput(settings, action, save) {
       if(index!==null&&padCommands(pad,map).some(([other,i])=>other!==name&&i===index))return false;
       const key=padShortcutKey(calibrationPlayer,pad);
       const next={...map,[name]:index};
+      if (name === 'arm') delete next.armSwitch;
+      else if (next.itemSwitches) {
+        next.itemSwitches = { ...next.itemSwitches };
+        delete next.itemSwitches[name];
+      }
       if(!store('pad-button-bindings',{...padShortcuts,[key]:next}))return false;
       padShortcuts[key]=next;
+      return true;
+    },
+    get padSwitches() {
+      const map = currentPad ? bindingsFor(calibrationPlayer, currentPad) : {};
+      return Object.fromEntries(auxiliaryActions.map(name => [name, switchFor(map, name)])
+        .filter(([, value]) => validArmSwitch(currentPad, activeProfile(), value)));
+    },
+    bindPadSwitch(name, value) {
+      if (!auxiliaryActions.includes(name) || !validArmSwitch(currentPad, activeProfile(), value)) return false;
+      const key = padShortcutKey(calibrationPlayer, currentPad);
+      const map = bindingsFor(calibrationPlayer, currentPad);
+      if (auxiliaryActions.some(other => other !== name && switchFor(map, other)?.axis === value.axis)) return false;
+      const next = { ...map, [name]: null };
+      if (name === 'arm') next.armSwitch = value;
+      else next.itemSwitches = { ...next.itemSwitches, [name]: value };
+      if (!store('pad-button-bindings', { ...padShortcuts, [key]: next })) return false;
+      padShortcuts[key] = next;
+      previousSwitches[calibrationPlayer][name] = null;
       return true;
     },
     get padError() { return padError; },

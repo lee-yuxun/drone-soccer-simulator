@@ -21,24 +21,27 @@ function emit(game, type, data = {}) {
 export function gameCreate(options = {}) {
   const { mode = 'free', level = 1, profileId = 'course-3v3', pilotId = 'pilot', roster = [],
     pilotRole, controls, course, settings, difficulty = 'normal', size } = options;
-  const profile = profiles[profileId] ?? profiles['course-3v3'];
+  const attackDuel = mode === 'match' && profileId === 'duel-1v1';
+  const profile = (profileId === 'duel-1v1' && !attackDuel ? null : profiles[profileId]) ?? profiles['course-3v3'];
   const practice = mode === 'training' ? options.drill ?? levels[clamp(level - 1, 0, levels.length - 1)] : null;
   const match = mode === 'brush' || mode === 'match' || mode === 'lan';
-  const brushSeconds = match && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : mode === 'brush' ? 60 : 0;
+  const brushSeconds = match && !attackDuel && [60, 120].includes(settings?.brushSeconds) ? settings.brushSeconds : mode === 'brush' ? 60 : 0;
   const duelBrush = (mode === 'match' || mode === 'brush') && brushSeconds > 0 && settings?.duelBrush === true;
   const soloBrush = brushSeconds > 0 && !duelBrush;
   const goals = standardGoals(field.length);
-  const teamSize = brushSeconds ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
+  const teamSize = attackDuel || brushSeconds ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
   const game = {
-    id: randomId(), options, mode, pilotId, profileId, teamSize, difficulty, match, practice,
+    id: randomId(), options, mode, pilotId, profileId, teamSize, difficulty, match, practice, attackDuel,
+    teamNames: attackDuel ? (pilotRole === 'defender' ? ['守門方', '球機方'] : ['球機方', '守門方']) : options.teamNames,
     pilotRole: !brushSeconds && pilotRole === 'defender' ? 'defender' : 'striker',
-    matchKind: duelBrush ? 'versus' : !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
+    matchKind: attackDuel || duelBrush ? 'versus' : !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
     field: practice?.field ?? { ...field, height: settings?.height === 4 && !profile.manual ? 4 : field.height },
     goals: mode === 'relay' ? [] : practice?.goals ?? (soloBrush ? goals.filter(goal => goal.direction > 0) : goals),
     goalMotion: {},
     controls: { ...controlDefaults, ...controls }, manual: match && profile.manual,
     brushSeconds, soloBrush, duelBrush,
-    setSeconds: brushSeconds || (profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds),
+    setSeconds: attackDuel ? ([60, 120, 180].includes(settings?.setSeconds) ? settings.setSeconds : 60) : brushSeconds ||
+      (profile.manual ? profile.setSeconds : settings?.setSeconds ?? profile.setSeconds),
     breakSeconds: profile.manual ? profile.breakSeconds : settings?.breakSeconds ?? profile.breakSeconds,
     events: [], eventId: 0, time: 0, phase: 'playing', remaining: 0, paused: false,
     setNumber: 1, score: [0, 0], wins: [0, 0], sets: [], blocked: [false, false],
@@ -66,6 +69,11 @@ function createRoster(game, roster) {
     droneAt({id:game.pilotId,x:-1.45}),
     ...(game.options.relaySolo ? [] : [droneAt({id:secondPilotId,team:1,x:1.45,yaw:Math.PI})]),
   ];
+  if (game.attackDuel) return [0, 1].map(team => {
+    const role = team === 0 ? game.pilotRole : game.pilotRole === 'defender' ? 'striker' : 'defender';
+    return droneAt({ id: team === 0 ? game.pilotId : secondPilotId, team, role,
+      x: homeSide(team) * (role === 'striker' ? 2.6 : 1.45), yaw: team ? Math.PI : 0 });
+  });
   if (game.brushSeconds) {
     const distance = game.field.length / 2 - takeoffArea.depth * .79;
     const pilot = droneAt({ id: game.pilotId, x: -distance });
@@ -112,7 +120,7 @@ export function doAction(game, id, action) {
     if (game.phase !== 'countdown' && timeValid(game.phase)) {
       drone.armed = !drone.armed;
       emit(game, drone.armed ? 'arm' : 'disarm', { player: id });
-    } else if (game.match && !game.brushSeconds && game.phase === 'countdown' && !drone.early) {
+    } else if (game.match && !game.brushSeconds && !game.attackDuel && game.phase === 'countdown' && !drone.early) {
       drone.early = true;
       foul(game, drone, '提前解鎖起飛');
     }
@@ -133,7 +141,7 @@ export function doAction(game, id, action) {
 function foul(game, drone, reason) {
   const team = 1 - drone.team;
   game.penalties[drone.team]++;
-  if (!game.brushSeconds && game.penaltyQueue.length < 8) game.penaltyQueue.push(team);
+  if (!game.brushSeconds && !game.attackDuel && game.penaltyQueue.length < 8) game.penaltyQueue.push(team);
   emit(game, 'foul', { team: drone.team, player: drone.id, reason });
 }
 
@@ -177,6 +185,17 @@ function endPenalty(game) {
 }
 
 function advanceSet(game) {
+  if (game.attackDuel) {
+    const striker = game.drones.find(drone => drone.role === 'striker');
+    const team = game.score[striker.team] > 0 ? striker.team : 1 - striker.team;
+    game.wins[team] = 1;
+    game.sets.push([...game.score]);
+    for (const goal of game.trace.goals) goal.setEnded = true;
+    game.remaining = 0;
+    game.phase = 'finished';
+    emit(game, 'finished', { team });
+    return;
+  }
   const winner = game.score[0] === game.score[1] ? null : game.score[0] > game.score[1] ? 0 : 1;
   if (game.brushSeconds) {
     game.sets.push([...game.score]);
@@ -440,11 +459,11 @@ export function tickGame(game, inputs = {}, dt = STEP) {
 export function snapshot(game) {
   return {
     id: game.id, mode: game.mode, profileId: game.profileId, brushSeconds: game.brushSeconds,
-    soloBrush: game.soloBrush, duelBrush: game.duelBrush,
+    soloBrush: game.soloBrush, duelBrush: game.duelBrush, attackDuel: game.attackDuel,
     field: game.field, goals: game.goals, goalMotion: { ...game.goalMotion },
     phase: game.phase, time: game.time, remaining: game.penalty?.lasts ?? game.remaining,
     setNumber: game.setNumber, score: game.score, blocked: game.blocked, wins: game.wins, sets: game.sets,
-    teamNames: game.options.teamNames,
+    teamNames: game.teamNames,
     penalties: game.penalties, penalty: game.penalty, events: game.events.slice(-20),
     drones: game.drones.map(({ id, team, role, ai, p, v, yaw, pitch, roll, armed, flipped, recovering,
       active, collisions, input }) =>

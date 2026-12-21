@@ -66,7 +66,7 @@ export function updatePadCalibration(calibration, axes) {
   calibration.returning = true;
 }
 
-export const padCommandLabels={arm:'解鎖／上鎖馬達',shield:'開啟防護罩',burst:'使用遊戲飛彈',pulse:'使用遊戲子彈'};
+export const padCommandLabels={arm:'解鎖／上鎖馬達',reset:'重設（同 Z）',turtle:'翻正',shield:'開啟防護罩',burst:'使用遊戲飛彈',pulse:'使用遊戲子彈'};
 
 export function padCommands(pad,custom={}){
  if(!pad)return [];
@@ -81,4 +81,21 @@ export function padCommands(pad,custom={}){
 export function padPressEdges(previous,current,blocked){
  if(blocked||previous.length!==current.length)return [];
  return current.flatMap((pressed,i)=>pressed&&!previous[i]?[i]:[]);
+}
+
+// RC USB adapters may expose a physical switch as an auxiliary axis.
+export function validArmSwitch(pad, profile, value) {
+  return Boolean(pad && profile && value && Number.isInteger(value.axis) && value.axis >= 0 &&
+    value.axis < pad.axes.length && !profile.axes.includes(value.axis) &&
+    [value.off, value.on].every(v => Number.isFinite(v) && Math.abs(v) <= 1.01) &&
+    Math.abs(value.on - value.off) >= .65);
+}
+export function armSwitchPosition(value, axis, previous) {
+  if (!Number.isFinite(axis)) return null;
+  const travel = (axis - value.off) / (value.on - value.off);
+  return travel >= .75 ? true : travel <= .25 ? false : previous;
+}
+export function changedArmAxes(pad, profile, baseline) {
+  return Array.from(pad?.axes ?? [], (on, axis) => ({ axis, off: baseline[axis], on }))
+    .filter(value => validArmSwitch(pad, profile, value));
 }
