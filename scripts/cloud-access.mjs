@@ -240,11 +240,28 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
           cookie(COOKIE, value, SESSION_MS / 1000, secure), cookie(NONCE_COOKIE, '', 0, secure)] });
       }
       // Operator endpoints never accept a customer's session as authorization.
-      if (route === '/api/cloud/admin/grant' || route === '/api/cloud/admin/revoke') {
+      if (route === '/api/cloud/admin/grant' || route === '/api/cloud/admin/revoke' || route === '/api/cloud/admin/status') {
         if (req.method !== 'POST') return json(res, 405, { error: '僅接受 POST。' });
         const input = await body(req);
         const { accountId, brand, orderId, plan } = input;
         if (!operator(req, brand)) return json(res, 403, { error: '無此營運權限。' });
+        if (route.endsWith('/status')) {
+          // Exact-key lookup, not a global account directory. Operators see only their brand.
+          if (accountId !== undefined && (typeof accountId !== 'string' || !idPattern.test(accountId)) ||
+              orderId !== undefined && (typeof orderId !== 'string' || !orderPattern.test(orderId)) ||
+              accountId === undefined && orderId === undefined)
+            return json(res, 400, { error: '請輸入完整帳號或訂單編號。' });
+          const order = orderId === undefined ? null : state.orders[brand + ':' + orderId];
+          if (orderId !== undefined && (!order || accountId !== undefined && order.accountId !== accountId))
+            return json(res, 404, { error: '找不到指定訂單。' });
+          const id = accountId ?? order.accountId;
+          if (!state.accounts[id]) return json(res, 404, { error: '找不到帳號。' });
+          const paid = state.entitlements[key(id, brand)];
+          return json(res, 200, { account: { id }, brand,
+            entitlement: paid ? { ...paid, active: Boolean(!paid.revoked && paid.expiresAt > now()) } : null,
+            order: order ?? (paid ? state.orders[brand + ':' + paid.orderId] ?? null : null),
+            trialExpiresAt: state.accounts[id].trials[brand] ?? null });
+        }
         if (!idPattern.test(accountId) || !state.accounts[accountId]) return json(res, 404, { error: '找不到帳號。' });
         const k = key(accountId, brand);
         if (route.endsWith('/revoke')) {
