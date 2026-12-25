@@ -153,3 +153,28 @@ test('JWT verification pins signature key, audience, issuer, expiration and nonc
   const otherKey = generateKeyPairSync('rsa',{modulusLength:2048}).privateKey;
   await assert.rejects(verifier(make({}, {}, otherKey),nonce));
 });
+
+test('operator status lookup is exact, brand-scoped and does not mutate state', async () => {
+  const { cloud, state } = fixture();
+  await login(cloud); await login(cloud,'beta');
+  await grant(cloud,'league','player',accountId,'A-1');
+  await grant(cloud,'creator','learning',accountId,'B-1');
+  const status=(brand,input,token=tokens[brand])=>request(cloud,'/api/cloud/admin/status',
+    {brand,...input},{authorization:'Bearer '+token});
+  const before=JSON.stringify(state());
+  assert.equal((await status('creator',{accountId},tokens.league)).status,403);
+  assert.equal((await status('creator',{orderId:'A-1'})).status,404);
+  assert.equal((await status('league',{orderId:'A-1',accountId:strangerId})).status,404);
+  assert.equal((await status('league',{})).status,400);
+  const league=await status('league',{accountId});
+  assert.equal(league.status,200);
+  assert.equal(league.body.entitlement.orderId,'A-1');
+  assert.equal(league.body.entitlement.active,true);
+  assert.equal(league.body.order.brand,'league');
+  assert.equal(JSON.stringify(league.body).includes('B-1'),false);
+  const creator=await status('creator',{orderId:'B-1'});
+  assert.equal(creator.body.account.id,accountId);
+  assert.equal(creator.body.entitlement.plan,'learning');
+  assert.equal(JSON.stringify(creator.body).includes('A-1'),false);
+  assert.equal(JSON.stringify(state()),before);
+});
