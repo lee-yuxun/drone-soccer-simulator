@@ -1,5 +1,6 @@
 import { newRelay, tickDuel, relayGate, relayNet, relayResult, movingRelayObstacles, newSurvival, tickSurvival, useSurvivalItem, survivalItems, survivalBotInput, survivalControl, tickSurvivalCrash } from './gate-relay.js';
 import { mountDevice } from './device.js';
+import { createLocale, createVoiceCue } from './locale.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
@@ -41,6 +42,10 @@ try {
   console.error('WebGL setup:', error);
 }
 const audio = makeAudio(controls);
+let localeStorage;
+try { localeStorage = globalThis.localStorage; } catch {}
+const locale = createLocale({storage:localeStorage});
+const voice = createVoiceCue(controls,{storage:localeStorage});
 let selectedLevel = Number(read('level', 1)) || 1;
 selectedLevel = Math.min(levels.length, Math.max(1, selectedLevel));
 let mode = 'free';
@@ -165,7 +170,7 @@ const lan = makeLan(state => {
   const job = traceRequests.get(message.requestId);
   traceRequests.delete(message.requestId);
   if (job) job(message.trace);
-}, () => options, controls);
+}, () => options, controls, role => {audio.enable();audio.sound('role');voice.cue(role ?? 'spectator');});
 
 function changeCamera(name) {
   camera = name;
@@ -380,10 +385,7 @@ function action(name, player = 1, desiredArmed) {
   else doAction(local, player === 2 ? secondPilotId : local.pilotId, name);
 }
 
-function setText(node, value) {
-  const text = String(value);
-  if (node.textContent !== text) node.textContent = text;
-}
+function setText(node, value) { locale.setText(node, value); }
 function showToast(message, now = performance.now(), keep = 2600) {
   setText(ui['event-toast'], message);
   ui['event-toast'].hidden = false;
@@ -408,6 +410,8 @@ function events(state, own, now) {
     switch (event.type) {
       case 'goal': {
         audio.sound('goal', event.id);
+        const scorerReturns = state.blocked?.[event.team] && (state.duelBrush || state.drones.find(d => d.id === own)?.team === event.team);
+        voice.cue(scorerReturns ? 'goalHome' : 'goal', event.id);
         if (mode === 'lan' && $('replay-dialog').open) renderGoals();
         if (state.brushSeconds) break;
         showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '進球！' +
@@ -415,7 +419,11 @@ function events(state, own, now) {
         break;
       }
       case 'foul': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '｜' + event.reason, now, 3500); break;
-      case 'return': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '已回半場，可以再次進攻', now); break;
+      case 'return':
+        if (state.duelBrush || state.drones.find(d => d.id === own)?.team === event.team) {
+          audio.sound('return', event.id); voice.cue('returned', event.id);
+        }
+        showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '已回半場，可以再次進攻', now); break;
       case 'collision':
         if (event.player === own) { view?.bump(); showToast('碰撞 · 放慢速度並離開障礙', now, 1400); }
         break;
@@ -593,7 +601,8 @@ function updateHud(now) {
     player.flipped ? '翻覆 · 落地後按 T' : player.recovering ? '翻正中' :
     player.armed ? state.blocked[player.team] ? '回己方半場' : nearWall ? '接近網籠' : '已解鎖' : '待解鎖') : '觀戰';
   setText(ui['flight-status'], flightStatus);
-  ui.arm.firstChild.nodeValue = player?.armed ? '鎖定馬達 ' : '解鎖馬達 ';
+  const armText = locale.translate(player?.armed ? '鎖定馬達 ' : '解鎖馬達 ');
+  if (ui.arm.firstChild.nodeValue !== armText) ui.arm.firstChild.nodeValue = armText;
   ui.arm.disabled = !player?.active || player.flipped || Boolean(player.recovering) || tipping || finishedTraining || briefing ||
     ['inspection', 'break', 'finished'].includes(state.phase) || state.brushSeconds && state.phase === 'countdown' || replay.active;
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || quick && quickRun.finished || replay.active;
@@ -971,6 +980,7 @@ $('quick-start').onclick = startQuick;
 $('quick-retry').onclick = startQuick;
 $('quick-exit').onclick = () => openMode('free');
 $('match-start-form').onchange = event => {
+  if (event.target.name === 'pilot-role') { audio.enable(); audio.sound('role'); voice.cue(event.target.value === 'striker' ? 'striker' : 'defender'); }
   if (event.target.id === 'match-profile' && event.target.value === 'duel-1v1') $('match-advanced').open = true;
   updateMatchHelp();
 };
@@ -980,6 +990,7 @@ $('match-start-form').onsubmit = event => {
   options.duelBrush = false;
   options.brushSeconds = 0;
   options.pilotRole = data.get('pilot-role');
+  audio.enable(); audio.sound('role'); voice.cue(options.pilotRole === 'striker' ? 'striker' : 'defender');
   options.matchKind = data.get('match-kind');
   const profile = data.get('profile');
   options.profileId = Object.hasOwn(profiles, profile) ? profile : 'course-3v3';
@@ -1159,7 +1170,7 @@ $('sound-settings').replaceChildren(
   check(controls, 'shake', '碰撞鏡頭震動', saveControls),
   range(controls, 'volume', '主音量', 0, 1, .05, saveControls),
   range(controls, 'effects', '音效音量', 0, 1, .05, saveControls),
-  check(controls, 'muted', '靜音', saveControls),
+  check(controls, 'muted', '靜音', () => {if(controls.muted)voice.stop();saveControls();}),
   optionMenu('進球音效', [['horn','競技號角'], ['electronic','電子脈衝'], ['cheer','校園歡呼']], controls.sound,
     value => { controls.sound = value; saveControls(); }),
 );
@@ -1468,9 +1479,11 @@ $('lan-return').onclick = () => {
   openMode('lan');
 };
 savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
+locale.mount(voice, () => {audio.enable();audio.sound('goal');});
 openMode('free');
 startAccess().then(() => lan.restore());
 window.addEventListener('pagehide', () => {
+  voice.stop();
   if (local?.trace?.goals.length) saveTrace(local.trace).catch(() => {});
 });
 
