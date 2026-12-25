@@ -1,4 +1,5 @@
 import { $, button, make, read, store } from './browser.js';
+import { readCloudLease, roomProtocol } from './cloud-play.js';
 import { ROLE_NAMES, rolesFor, TEAM_NAMES } from './config.js';
 import { tournamentKinds, tournamentStandings } from './tournament.js';
 
@@ -37,7 +38,7 @@ function roomEndpoint(raw) {
   return url.href;
 }
 
-export function makeLan(onState, onMessage, options, controls) {
+export function makeLan(onState, onMessage, options, controls, onRole = () => {}) {
   let client;
   let member;
   let lobby;
@@ -65,7 +66,7 @@ export function makeLan(onState, onMessage, options, controls) {
   const canQuickCreate = !staticHost() || configured;
   const hostedRooms = document.body.hasAttribute('data-online-rooms') || configured;
   $('lan-tournament-create').hidden = hostedRooms;
-  const createRoom = () => ({ type: 'create', size: 3, competitive: true });
+  const createRoom = () => ({ type: 'create', size: 3, competitive: !document.body.hasAttribute('data-cloud-accounts') || readCloudLease()?.features?.competitiveRooms === true });
   quickRoom.hidden = !canQuickCreate;
   quickRoom.onclick = () => {
     if (!dialog.open) dialog.showModal();
@@ -275,7 +276,11 @@ export function makeLan(onState, onMessage, options, controls) {
   function connect(target, packet) {
     clearTimeout(retryTimer);
     endpoint = target;
-    const socket = new WebSocket(target);
+    const cloud = document.body.hasAttribute('data-cloud-accounts');
+    let socket;
+    try {
+      socket = cloud ? new WebSocket(target, roomProtocol(readCloudLease(), target, location.origin)) : new WebSocket(target);
+    } catch (error) { status(error.message); return; }
     client = socket;
     lastInput = 0;
     lastControls = undefined;
@@ -307,7 +312,10 @@ export function makeLan(onState, onMessage, options, controls) {
         notifyRoom();
         status('已加入房間。');
       } else if (message.type === 'lobby') {
+        const before = lobby?.members?.find(seat=>seat.id===member);
+        const after = message.members?.find(seat=>seat.id===member);
         lobby = message;
+        if (after && (before?.role !== after.role || before?.team !== after.team)) onRole(after.role);
         if (organizer && lobby.tournament && !bookmarks.some(entry => entry.endpoint === endpoint && entry.room === lobby.room)) {
           const { title, period } = lobby.tournament;
           bookmarks = [{ ...session, title, period }, ...bookmarks];

@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>帳號版｜營運工作台候選</title><link rel="stylesheet" href="./src/sim/cloud-lobby.css"><script type="module" src="./src/sim/cloud-operator.js"></script></head>
+<body><header><strong>足球無人機｜營運工作台</strong><span class="tag">僅本機隔離 QA</span></header><main><section class="hero"><p class="overline">人工收款・品牌授權</p><h1>訂單開通</h1><p>核對會員編號、實際收款與訂單編號後，再開通一年授權。不可使用真實客戶資料或正式金鑰做隔離驗收。</p></section>
+<section class="account"><form id="operator-form">
+<label>品牌<select name="brand"><option value="league">K 聯盟</option><option value="creator">三緯列印</option></select></label>
+<label>品牌專用管理憑證<input name="token" type="password" required minlength="32" autocomplete="off"></label>
+<label>會員識別碼<input name="accountId" required pattern="[a-f0-9]{64}" maxlength="64" autocomplete="off"></label>
+<label>營運訂單編號<input name="orderId" required maxlength="80" pattern="[A-Za-z0-9_.\-]{1,80}" autocomplete="off"></label>
+<label>一年會員方案<select name="plan"><option value="learning">學習版</option><option value="player">玩家版（含對戰房）</option></select></label>
+<label class="confirm"><input name="confirmed" required type="checkbox">我已由營運組人工確認此筆實際付款（QA 使用假單）。</label>
+<div class="actions"><button type="button" id="lookup">查詢授權</button><button type="submit" id="grant">確認開通一年</button></div>
+</form></section><p id="operator-status" role="status" aria-live="polite"></p><section class="help"><h2>使用限制</h2><p>此頁不代替收款核對、發票或正式稽核。兩個品牌各有獨立管理憑證；請勿將憑證傳給買家。正式開放前須切換成有權限與稽核紀錄的私有營運入口。</p></section></main>
+<style>#operator-form{width:100%;display:grid;gap:16px}#operator-form label:not(.confirm){display:grid;gap:6px;font-weight:650}#operator-form input:not([type=checkbox]),#operator-form select{font:inherit;width:100%;padding:10px;border:1px solid #c9d7d4;border-radius:9px;background:white}.confirm{font-size:14px}</style></body></html>

@@ -1,6 +1,7 @@
 import { clamp, neutral } from './flight.js';
 import { controlDefaults, firstPilotKeys, secondPilotActions } from './config.js';
-import { armSwitchPosition, validArmSwitch, padCommands, padPressEdges, padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
+import { quickSeat } from './quick-group.js';
+import { padButtonStates, armSwitchPosition, validArmSwitch, padCommands, padPressEdges, padValues, startPadCalibration, updatePadCalibration } from './gamepad.js';
 
 export const $ = id => document.getElementById(id);
 export function make(tag, text = '', attrs = {}) {
@@ -14,11 +15,15 @@ export function button(text, run, attrs) {
   node.addEventListener('click', run);
   return node;
 }
+const seatStorageKey = key => {
+  const seat = quickSeat();
+  return 'drone-soccer:' + (seat ? 'quick-seat-' + seat.seat + ':' : '') + key;
+};
 export function store(key, data) {
-  try { localStorage.setItem('drone-soccer:' + key, JSON.stringify(data)); return true; } catch { return false; }
+  try { localStorage.setItem(seatStorageKey(key), JSON.stringify(data)); return true; } catch { return false; }
 }
 export function read(key, fallback) {
-  try { return JSON.parse(localStorage.getItem('drone-soccer:' + key)) ?? fallback; } catch { return fallback; }
+  try { return JSON.parse(localStorage.getItem(seatStorageKey(key))) ?? fallback; } catch { return fallback; }
 }
 export function download(name, content, type) {
   const url = typeof content === 'string' && content.startsWith('data:') ? content :
@@ -34,7 +39,7 @@ export const secondKeyLabels = [...labelKeys, '解鎖／上鎖馬達', '翻正',
 export const humanKey = key => ({ ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' })[key] ??
   key.replace(/^Key|^Digit/, '').replace(/^Numpad/, '數字鍵 ');
 
-export function makeInput(settings, action, save) {
+export function makeInput(settings, action, save, seatConfig = null) {
   const held = new Set();
   const stage = $('stage');
   const sticks = ['touch-left', 'touch-right', 'touch-p2-left', 'touch-p2-right'].map(id => ({ element: $(id), x: 0, y: 0 }));
@@ -50,7 +55,7 @@ export function makeInput(settings, action, save) {
     for (const stick of sticks) if (stick.pointer !== undefined) releaseStick(stick);
   };
   stage.addEventListener('pointerdown', event => {
-    if (!touchEnabled || event.pointerType !== 'touch' || document.querySelector('dialog[open]')) return;
+    if (seatConfig || !touchEnabled || event.pointerType !== 'touch' || document.querySelector('dialog[open]')) return;
     const rect = stage.getBoundingClientRect();
     const horizontal = stage.dataset.split === 'horizontal';
     const vertical = stage.dataset.split === 'vertical';
@@ -183,6 +188,7 @@ export function makeInput(settings, action, save) {
     }
     if (document.querySelector('dialog[open]') || formFocused(event) ||
         (event.code === 'Space' && event.target.tagName === 'BUTTON')) return;
+    if (seatConfig) return; // Each group seat receives only its assigned physical controller.
     const shortcut = shortcuts[event.code];
     const secondary = shared && secondPilotActions[keysP2.indexOf(event.code) - labelKeys.length];
     const keys = shared ? firstPilotKeys : settings.keys;
@@ -207,6 +213,7 @@ export function makeInput(settings, action, save) {
       } else {
         padError = '';
         devices = Array.from(navigator.getGamepads()).filter(pad => pad && pad.connected !== false && pad.axes.length);
+        if (seatConfig) devices = devices.filter(pad => deviceKey(pad) === seatConfig.key);
       }
     } catch {
       devices = [];
@@ -260,7 +267,7 @@ export function makeInput(settings, action, save) {
       }
     }
     for (const [slot, pad] of assignedPads.entries()) {
-      const states = Array.from(pad?.buttons ?? [], b => Boolean(b?.pressed || b?.value > .68));
+      const states = padButtonStates(pad, previousButtons[slot]);
       const edges = padPressEdges(previousButtons[slot],states,blocked || changed[slot] || document.hidden);
       for (const [name,index] of padCommands(pad,pad ? bindingsFor(slot,pad) : {})) {
         if (edges.includes(index)) action(name,slot+1);
@@ -286,6 +293,7 @@ export function makeInput(settings, action, save) {
       clearTouch();
       return neutral();
     }
+    if (seatConfig) return padValues(profileFor(assignedPads[0]), assignedPads[0]?.axes ?? []);
     const keys = keyboard();
     const alternate = touchInput() ?? padValues(profileFor(assignedPads[0]), assignedPads[0]?.axes ?? []);
     return Object.fromEntries(Object.keys(keys).map(axis => [axis, keys[axis] || alternate[axis]]));
@@ -315,7 +323,7 @@ export function makeInput(settings, action, save) {
     },
     controller(slot) {
       const pad = assignedPads[slot];
-      return { pad, profile: profileFor(pad), touching: Boolean(touchInput(slot)) };
+      return { pad, profile: profileFor(pad), touching: !seatConfig && Boolean(touchInput(slot)) };
     },
     selectCalibrationPlayer(value) {
       calibrationPlayer = shared && value === 2 ? 1 : 0;
@@ -367,6 +375,7 @@ export function makeInput(settings, action, save) {
     get devices() { return devices.map(pad => ({ key: deviceKey(pad), id: pad.id, index: pad.index })); },
     get selectedKey() { return currentPad ? deviceKey(currentPad) : ''; },
     choosePad(key) {
+      if (seatConfig && key && key !== seatConfig.key) return;
       const other = 1 - calibrationPlayer;
       if (shared && key && preferredPads[other] === key) {
         preferredPads[other] = preferredPads[calibrationPlayer];
@@ -463,6 +472,10 @@ export function makeAudio(settings) {
         note(frequency, i * (style === 'cheer' ? .075 : .11), .22,
           style === 'electronic' ? 'sine' : 'triangle', style === 'cheer' ? .09 : .17);
       }
+    } else if (type === 'return') {
+      note(392, 0, .12, 'sine', .16); note(659, .14, .2, 'sine', .16);
+    } else if (type === 'role') {
+      note(523.25, 0, .15, 'sine', .16);
     } else if (type === 'start') {
       note(988, 0, .35, 'sine', .24);
     } else if (type === 'penalty') {

@@ -329,6 +329,16 @@ export function createView(container) {
     const wrapper = new T.Group();
     const body = prototypes[drone.team].clone();
     wrapper.add(body);
+    // Visual-only striker ribbon. It hangs beneath the cage; no change to scoring or collision radius.
+    const strikerRibbon = new T.Group();
+    strikerRibbon.position.y = -.082;
+    for (let side = 0; side < 2; side++) {
+      const strip = new T.Mesh(new T.PlaneGeometry(.027, .052), new T.MeshBasicMaterial({ color: 0xffdc3c, side: T.DoubleSide }));
+      strip.position.y = -.026;
+      strip.rotation.y = side * Math.PI / 2;
+      strikerRibbon.add(strip);
+    }
+    wrapper.add(strikerRibbon);
     const marker = new T.Mesh(new T.RingGeometry(.142, .169, drone.role === 'striker' ? 36 : 6),
       new T.MeshBasicMaterial({ color: teamColors[drone.team], transparent: true, opacity: .90, side: T.DoubleSide }));
     marker.rotation.x = -Math.PI / 2;
@@ -354,7 +364,7 @@ export function createView(container) {
     wrapper.add(shield);
     dronesGroup.add(wrapper, marker);
     const rotors = body.children.filter(node => node.name.startsWith('Rotor '));
-    const model = { wrapper, body, marker, rotors, heading, shield };
+    const model = { wrapper, body, marker, rotors, heading, shield, strikerRibbon };
     droneMeshes.set(drone.id, model);
     return model;
   }
@@ -367,6 +377,7 @@ export function createView(container) {
         if (node.isMesh && node.geometry.type === 'ConeGeometry') { node.geometry.dispose(); node.material.dispose(); }
       });
       entry.heading.children.filter(node=>node.geometry.type!=='ConeGeometry').forEach(node=>{node.geometry.dispose();node.material.dispose();});
+      for (const strip of entry.strikerRibbon.children) { strip.geometry.dispose(); strip.material.dispose(); }
       entry.shield.geometry.dispose();entry.shield.material.dispose();
       entry.marker.geometry.dispose(); entry.marker.material.dispose();
       dronesGroup.remove(entry.wrapper, entry.marker);
@@ -401,6 +412,8 @@ export function createView(container) {
       const model = droneMeshes.get(drone.id);
       const visible = drone.active && (!isolated || own === drone.id) && !(lens === 'fpv' && own === drone.id && !replay);
       model.wrapper.visible = visible;
+      model.strikerRibbon.visible = visible && drone.role === 'striker';
+      model.strikerRibbon.scale.y = Math.max(.08, Math.min(1, (model.wrapper.position.y - .083) / .052));
       model.heading.visible = visible && lens === 'goal' && drone.id === own;
       model.marker.visible = visible && (drone.role === 'striker' || drone.id === own);
     }

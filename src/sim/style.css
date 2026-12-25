@@ -401,3 +401,61 @@ body[data-device-licenses] .product-demo-binding { display:none; }
 #survival-controls button kbd{margin-inline-start:.45rem;font-size:.78em}
 
 #match-start-form [hidden] { display: none !important; }
+
+/* Persistent high-contrast return reminder; separate from transient collision toast. */
+.return-notice{grid-column:1/-1;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 12px;border-block:2px solid #f4c542;background:#3f2708;color:#fff4ca;text-align:center;font-size:clamp(.87rem,1.9vw,1.05rem);line-height:1.25}
+.return-notice strong{font-size:1.08em;color:#ffdf65}.return-notice[hidden]{display:none}
+/* Candidate: separate per-seat quick practice + controller status. */
+.quick-player-choice{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#controller-hud{position:absolute;z-index:3;right:14px;top:54px;display:grid;justify-items:end;max-width:70%;pointer-events:auto}
+[data-quick] #controller-hud{top:9px}
+#controller-hud-toggle{padding:4px 7px;border-radius:8px;font-size:.77rem;background:#102032ed;color:#d6dfea;line-height:1.4}
+#controller-hud-toggle.connected{color:#a6eda3;border-color:#42845d}
+#controller-hud-live{padding:4px 7px;max-width:100%;white-space:pre-line;background:#102032ed;border:1px solid #445b75;border-radius:5px;font-size:.69rem;text-align:right}
+#event-toast{right:auto;bottom:auto;top:12px;left:50%;transform:translateX(-50%);max-width:44%;pointer-events:none;text-align:center}
+.quick-seat-mode #event-toast{top:32px;max-width:64%;font-size:.68rem}
+.quick-group-mode > .topbar,.quick-group-mode > .shell{display:none!important}
+.quick-group-mode #public-trial-clock{margin:0;padding:3px;text-align:center;font-size:.8rem}
+#quick-group-root{display:flex;flex-direction:column;min-height:100dvh;background:#131315}
+.quick-group-mode:has(#public-trial-clock) #quick-group-root{min-height:calc(100dvh - 26px)}
+.quick-group-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:7px 10px;background:#1e1e21}
+.quick-group-head h1{margin:0 auto 0 0;font-size:1rem}
+.quick-group-all-status{font-size:.83rem;color:#cfdaea;width:100%;min-height:1.2em}
+.quick-group-setup{padding:14px;margin:10px auto;max-width:720px;width:calc(100% - 20px);border:1px solid #38383d;border-radius:10px}
+.quick-group-select{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.quick-group-select label{display:grid;gap:4px;min-width:0}
+.quick-group-select select{width:100%}
+.quick-group-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(310px,1fr);gap:2px;flex:1;background:#71849b}
+.quick-group-pane{width:100%;height:100%;min-width:0;border:0;display:block;background:#111d2b}
+#quick-group-root[data-count="3"] .quick-group-pane:last-child{grid-column:1/-1}
+.quick-seat-mode .topbar,.quick-seat-mode .shell footer,.quick-seat-mode #public-trial-clock,
+.quick-seat-mode #quick-stick-demo,.quick-seat-mode #goal-fullscreen,.quick-seat-mode #touch-toggle,
+.quick-seat-mode #touch-help,.quick-seat-mode #pause,.quick-seat-mode #quick-retry,.quick-seat-mode #quick-exit,
+.quick-seat-mode .flight-tools button:not(#controller-button){display:none!important}
+.quick-seat-mode .shell{padding:0}
+.quick-seat-mode .cockpit{height:100dvh;border:0;border-radius:0;display:flex;flex-direction:column;overflow:auto}
+.quick-seat-mode .viewport{flex:1;min-height:155px;height:auto}
+.quick-seat-mode .statbar{min-height:31px;padding:0}
+.quick-seat-mode .timebox strong,.quick-seat-mode .team strong{font-size:1rem}
+.quick-seat-mode .timebox small{font-size:.61rem}
+.quick-seat-mode .actionbar{padding:3px 5px;gap:3px;align-items:center}
+.quick-seat-mode .actionbar button{font-size:.7rem;padding:3px 5px}
+.quick-seat-mode .lensbar{left:5px;top:5px;padding:1px 3px}
+.quick-seat-mode .lensbar label{display:none}
+.quick-seat-mode .lensbar select{font-size:.65rem;max-width:130px;padding:2px}
+.quick-seat-mode .telemetry{bottom:4px;left:4px;padding:1px}
+.quick-seat-mode .telemetry b{font-size:.85rem}
+.quick-seat-mode .telemetry span{font-size:.55rem}
+.quick-seat-mode #quick-guide{padding:3px 5px;gap:4px}
+.quick-seat-mode #quick-guide h2{font-size:.75rem}
+.quick-seat-mode #quick-guide p{font-size:.68rem}
+.quick-seat-mode #quick-input-help{display:none}
+.quick-seat-mode .training-strip{padding:5px;font-size:.69rem}
+.quick-seat-status{display:flex;gap:6px;justify-content:space-between;align-items:center;padding:2px 5px;background:#263c4d;font-size:.68rem}
+.quick-seat-status strong{white-space:nowrap}
+.quick-seat-status span{text-align:right}
+.quick-seat-mode #controller-hud{right:5px;top:5px}
+.quick-seat-mode #controller-hud-live{font-size:.61rem}
+.quick-seat-mode #controller-hud-toggle{font-size:.66rem}
+.quick-seat-mode #role-tag{display:none}
+.quick-seat-mode dialog{max-height:calc(100dvh - 10px);width:calc(100% - 10px);padding:10px}

@@ -47,6 +47,7 @@
       <div class="timebox"><small id="time-label">飛行時間</small><strong id="clock">00:00</strong></div>
       <div class="team blue"><strong id="blue-score">00</strong><span id="blue-team">藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
       <p id="brush-status" role="status" hidden></p>
+      <div id="return-notice" class="return-notice" role="status" aria-live="polite" hidden><strong>⚠ 回場提醒 · <span id="return-notice-teams"></span></strong><span id="return-notice-copy"></span></div>
     </header>
     <p id="access-update-notice" class="room-connection-notice" role="status" hidden></p>
     <p id="room-connection-notice" class="room-connection-notice" role="status" hidden></p>
@@ -76,6 +77,7 @@
         </select>
       </div>
       <button type="button" id="goal-fullscreen" hidden>全螢幕</button>
+      <aside id="controller-hud" aria-label="控制器即時狀態"><button type="button" id="controller-hud-toggle" aria-pressed="false" title="顯示／隱藏即時操控"><span aria-hidden="true">🎮</span> <span id="controller-hud-label">控制器</span></button><output id="controller-hud-live" hidden></output></aside>
       <p id="role-tag" class="role-chip">▲ 紅隊 · 得分手</p>
       <div class="lensbar lensbar-p2" id="camera-p2-panel" hidden>
         <label for="camera-p2">玩家 2 視角</label>
@@ -171,6 +173,8 @@
 <dialog id="quick-dialog" aria-labelledby="quick-title">
   <div class="dialog-head"><h2 id="quick-title">快速體驗</h2><button type="button" data-close>取消</button></div>
   <p>操控練習最多 1 分鐘。接著練習穿門得分與攔截防守，各有 30 秒，完成任務就自動進階。最後進行單人刷分賽與 AI 對戰，各 1 分鐘，每場前有 5 秒說明與倒數。</p>
+  <label class="quick-player-choice">同機玩家數 <select id="quick-players"><option value="1">單人</option><option value="2">雙人</option><option value="3">三人</option><option value="4">四人（四格分割）</option></select></label>
+  <p>2–4 人各自練習相同課程，每人需一支 USB 四軸控制器。</p>
   <button type="button" class="primary" id="quick-start">開始快速體驗</button>
 </dialog>
 <dialog id="match-start-dialog" aria-labelledby="match-start-title">
@@ -187,6 +191,9 @@
     <details id="match-advanced">
       <summary><span>進階設定</span><small id="match-settings-summary"></small></summary>
       <div class="match-config">
+        <label class="match-duration">AI 進攻強度 <select name="attack-level" id="match-attack-level"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+        <label class="match-duration">AI 防守強度 <select name="defense-level" id="match-defense-level"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+        <small>1 最簡單，10 最困難；僅影響電腦球機。</small>
         <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
         <fieldset class="brush-duration">
           <legend>玩家 1 的角色</legend>
@@ -468,10 +475,17 @@ if (location.protocol === 'file:') {
   document.querySelector('main:not(#file-start)').hidden = true;
   document.getElementById('file-start').hidden = false;
 } else {
-  const app = document.createElement('script');
-  app.type = 'module';
-  app.src = './src/sim/app.js';
-  document.body.append(app);
+  const loadApp = () => {
+    const app = document.createElement('script');
+    app.type = 'module';
+    app.src = './src/sim/app.js';
+    document.body.append(app);
+  };
+  if (document.body.hasAttribute('data-cloud-accounts')) {
+    import('./src/sim/cloud-play.js').then(async cloud => {
+      if (await cloud.startCloudPlay()) loadApp();
+    });
+  } else loadApp();
 }
 </script>
 </body>

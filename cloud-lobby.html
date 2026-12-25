@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>足球無人機模擬器｜帳號版候選</title>
+<link rel="stylesheet" href="./src/sim/cloud-lobby.css">
+<script type="module" src="./src/sim/cloud-lobby.js"></script>
+</head>
+<body>
+<header><div><small>DRONE SOCCER SIMULATOR</small><strong>足球無人機模擬器</strong></div><span class="tag">隔離測試候選</span></header>
+<main>
+<section class="hero"><p class="overline">同一帳號・不同品牌・隨時登入</p><h1>準備起飛。</h1><p>不用搬移授權檔，登入後選擇已開通的版本。帳號版需連線驗證，一個帳號同時只能開始一個操控工作階段。</p></section>
+<section class="account" aria-label="登入狀態">
+<div><h2 id="account-heading">登入會員</h2><p id="account-status" role="status" aria-live="polite">正在確認登入狀態…</p></div>
+<div id="google-signin"></div><div id="account-reference" hidden><label for="account-id">會員識別碼（供訂單核對）</label><input id="account-id" readonly><button id="copy-account" type="button">複製會員編號</button></div><button id="logout" type="button" hidden>登出</button>
+</section>
+<div class="brands">
+<article class="brand league" data-edition="league">
+<div class="badge">K LEAGUE</div><h2>K 聯盟｜競技教學版</h2><p>課堂訓練、正式規則、隊伍與競技。</p>
+<ul><li>30 級飛行訓練與教學紀錄（規劃）</li><li>正式賽制、雲端房間與排行榜（規劃）</li></ul>
+<p class="entitlement" aria-live="polite">尚未確認權限</p><button type="button" data-play="league" disabled>開始練習</button>
+</article>
+<article class="brand creator" data-edition="creator">
+<div class="badge">3D PRINTING · CREATOR</div><h2>三緯列印｜創客體驗版</h2><p>產品展示、休閒飛行與創客課程。</p>
+<ul><li>快速體驗、障礙與穿越、同機多人（規劃）</li><li>休閒好友房、相容遙控器設定（規劃）</li></ul>
+<p class="entitlement" aria-live="polite">尚未確認權限</p><button type="button" data-play="creator" disabled>開始體驗</button>
+</article>
+</div>
+<section class="help"><h2>如何開通？</h2><ol><li>使用自己的 Google 帳號登入。</li><li>向相應品牌營運窗口確認訂單與匯款，等待人工確認。</li><li>重新整理此頁，選擇已開通的品牌開始遊玩。</li></ol><p>此為開發候選，未正式販售；舊版離線授權不受影響。品牌名稱暫作版面識別，正式標誌與功能待確認。</p></section>
+<p id="notice" aria-live="assertive" role="alert"></p>
+</main>
+<dialog id="takeover"><h2>這個帳號正在另一個工作階段使用</h2><p>繼續會中止原工作階段，可能會影響進行中的比賽。</p><div class="actions"><button id="cancel-takeover" type="button">取消</button><button id="confirm-takeover" type="button">中止舊工作階段並開始</button></div></dialog>
+</body>
+</html>

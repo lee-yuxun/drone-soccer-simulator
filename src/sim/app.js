@@ -1,9 +1,11 @@
 import { newRelay, tickDuel, relayGate, relayNet, relayResult, movingRelayObstacles, newSurvival, tickSurvival, useSurvivalItem, survivalItems, survivalBotInput, survivalControl, tickSurvivalCrash } from './gate-relay.js';
 import { mountDevice } from './device.js';
+import { createLocale, createVoiceCue } from './locale.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
-import { changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
+import { aiLevel, aiLevelFromDifficulty, returnReminderTeams } from './ai-intensity.js';
+import { padButtonStates, changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
 import { createView } from './view.js';
@@ -14,11 +16,18 @@ import { createOnlineMotion } from './online-motion.js';
 import { startAccess } from './access-ui.js';
 import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, quickControlCount, quickCues, quickPhases, quickRemaining } from './quick-experience.js';
 
+import { quickGroupCount, quickSeat, mountQuickGroup, mountQuickSeat, openQuickGroup } from './quick-group.js';
+const groupCount = quickGroupCount();
+const groupSeat = quickSeat();
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
   brushSeconds: 0, duelBrush: false, soloBrushSeconds: 60,
   ...read('match-options', {}) };
+options.attackLevel = aiLevel(options.attackLevel, aiLevelFromDifficulty(options.difficulty));
+options.defenseLevel = aiLevel(options.defenseLevel, aiLevelFromDifficulty(options.difficulty));
+const aiLevels = Array.from({ length: 10 }, (_, index) => [index + 1, String(index + 1)]);
+if (groupSeat) controls.quality = 'low';
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單機單人對戰', versus: '單機雙人對戰', coop: '單機雙人合作' };
@@ -33,14 +42,20 @@ const relayBestKey = () => 'gate-relay-best-' + relayPlayers + '-' + relayVarian
 let relayBest = 0;
 let view;
 try {
-  view = createView($('stage'));
-  view.quality(controls.quality);
-  view.shake(controls.shake);
+  if (!groupCount) {
+    view = createView($('stage'));
+    view.quality(controls.quality);
+    view.shake(controls.shake);
+  }
 } catch (error) {
   $('webgl-fallback').hidden = false;
   console.error('WebGL setup:', error);
 }
 const audio = makeAudio(controls);
+let localeStorage;
+try { localeStorage = globalThis.localStorage; } catch {}
+const locale = createLocale({storage:localeStorage});
+const voice = createVoiceCue(controls,{storage:localeStorage});
 let selectedLevel = Number(read('level', 1)) || 1;
 selectedLevel = Math.min(levels.length, Math.max(1, selectedLevel));
 let mode = 'free';
@@ -74,14 +89,22 @@ let armLearning;
 let calibrationState;
 let localPausedBeforeReplay = false;
 let timing = {};
-const input = makeInput(controls, action, saveControls);
+const input = makeInput(controls, action, saveControls, groupSeat);
+let latestPilotInput = [{},{}];
+let livePadHint = read('live-pad-hint', false);
+$('controller-hud-toggle').setAttribute('aria-pressed', String(livePadHint));
+$('controller-hud-toggle').onclick = () => {
+  livePadHint = !livePadHint;
+  store('live-pad-hint',livePadHint);
+  $('controller-hud-toggle').setAttribute('aria-pressed',String(livePadHint));
+};
 const onlineMotion = createOnlineMotion();
 const touchToggle = $('touch-toggle');
 const touchHelp = $('touch-help');
 const touchDevice = matchMedia('(any-pointer: coarse)');
 let touchPreference = read('touch-enabled', true);
 function updateTouch(available = true) {
-  const supported = touchDevice.matches || navigator.maxTouchPoints > 0;
+  const supported = !groupSeat && (touchDevice.matches || navigator.maxTouchPoints > 0);
   const enabled = supported && touchPreference;
   touchToggle.hidden = !supported;
   touchToggle.setAttribute('aria-pressed', String(enabled));
@@ -165,7 +188,7 @@ const lan = makeLan(state => {
   const job = traceRequests.get(message.requestId);
   traceRequests.delete(message.requestId);
   if (job) job(message.trace);
-}, () => options, controls);
+}, () => options, controls, role => {audio.enable();audio.sound('role');voice.cue(role ?? 'spectator');});
 
 function changeCamera(name) {
   camera = name;
@@ -240,6 +263,7 @@ function openMode(value) {
   };
   local = mode === 'quick' ? makeQuickPhase() : gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
     pilotRole: options.pilotRole, matchKind: options.matchKind, relaySolo: relay?.solo && !relay.survival, controls, course, settings, difficulty: options.difficulty,
+    attackLevel: options.attackLevel, defenseLevel: options.defenseLevel,
   });
   if(relay?.survival && relay.solo) local.drones[1].armed=true;
   timing = {};
@@ -266,6 +290,7 @@ function makeQuickPhase() {
 }
 
 function startQuick() {
+  if (!groupSeat && openQuickGroup(Number($('quick-players').value))) return;
   $('quick-dialog').close();
   quickRun = newQuickExperience(Date.now());
   openMode('quick');
@@ -380,10 +405,7 @@ function action(name, player = 1, desiredArmed) {
   else doAction(local, player === 2 ? secondPilotId : local.pilotId, name);
 }
 
-function setText(node, value) {
-  const text = String(value);
-  if (node.textContent !== text) node.textContent = text;
-}
+function setText(node, value) { locale.setText(node, value); }
 function showToast(message, now = performance.now(), keep = 2600) {
   setText(ui['event-toast'], message);
   ui['event-toast'].hidden = false;
@@ -408,6 +430,8 @@ function events(state, own, now) {
     switch (event.type) {
       case 'goal': {
         audio.sound('goal', event.id);
+        const scorerReturns = state.blocked?.[event.team] && (state.duelBrush || state.drones.find(d => d.id === own)?.team === event.team);
+        voice.cue(scorerReturns ? 'goalHome' : 'goal', event.id);
         if (mode === 'lan' && $('replay-dialog').open) renderGoals();
         if (state.brushSeconds) break;
         showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '進球！' +
@@ -415,7 +439,11 @@ function events(state, own, now) {
         break;
       }
       case 'foul': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '｜' + event.reason, now, 3500); break;
-      case 'return': showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '已回半場，可以再次進攻', now); break;
+      case 'return':
+        if (state.duelBrush || state.drones.find(d => d.id === own)?.team === event.team) {
+          audio.sound('return', event.id); voice.cue('returned', event.id);
+        }
+        showToast((state.teamNames ?? TEAM_NAMES)[event.team] + '已回半場，可以再次進攻', now); break;
       case 'collision':
         if (event.player === own) { view?.bump(); showToast('碰撞 · 放慢速度並離開障礙', now, 1400); }
         break;
@@ -465,6 +493,11 @@ function updateHud(now) {
   const training = mode === 'training' ? local.training : null;
   const soloBrush = state.soloBrush;
   const teamNames = state.duelBrush ? pilotNames : state.teamNames ?? TEAM_NAMES;
+  const returnNotice = $('return-notice');
+  const pendingReturn = replay.active || state.mode === 'relay' ? [] : returnReminderTeams(state);
+  returnNotice.hidden = pendingReturn.length === 0;
+  setText($('return-notice-teams'), pendingReturn.map(team => teamNames[team]).join(' / '));
+  setText($('return-notice-copy'), state.brushSeconds ? '回到己方半場後才能再次得分' : '全隊飛行中的球機回到己方半場後才能再次得分');
   setText(ui['red-team'], mode === 'relay' ? relay.survival ? '玩家 1 損傷' : relay.solo ? '得分' : '玩家 1' : soloBrush ? '進球' : teamNames[0]);
   setText(ui['blue-team'], relay ? relay.survival ? (relay.solo?'電腦 損傷':'玩家 2 損傷') : relay.solo ? '碰撞' : '玩家 2' : teamNames[1]);
   setText(ui['red-score'], relay?.survival ? relay.survival.seats[0].damage+'%' : String(relay ? relayNet(relay,0) : state.score[0]).padStart(2, '0'));
@@ -593,7 +626,8 @@ function updateHud(now) {
     player.flipped ? '翻覆 · 落地後按 T' : player.recovering ? '翻正中' :
     player.armed ? state.blocked[player.team] ? '回己方半場' : nearWall ? '接近網籠' : '已解鎖' : '待解鎖') : '觀戰';
   setText(ui['flight-status'], flightStatus);
-  ui.arm.firstChild.nodeValue = player?.armed ? '鎖定馬達 ' : '解鎖馬達 ';
+  const armText = locale.translate(player?.armed ? '鎖定馬達 ' : '解鎖馬達 ');
+  if (ui.arm.firstChild.nodeValue !== armText) ui.arm.firstChild.nodeValue = armText;
   ui.arm.disabled = !player?.active || player.flipped || Boolean(player.recovering) || tipping || finishedTraining || briefing ||
     ['inspection', 'break', 'finished'].includes(state.phase) || state.brushSeconds && state.phase === 'countdown' || replay.active;
   ui.turtle.disabled = !player?.active || !player.flipped || finishedTraining || quick && quickRun.finished || replay.active;
@@ -601,6 +635,7 @@ function updateHud(now) {
   ui.reset.disabled = mode === 'lan' || briefing || quick && quickRun.finished || replay.active;
   ui.pause.disabled = briefing;
   const primaryController = input.controller(0);
+  renderControllerHint();
   if (quick && !briefing && !quickRun.finished) updateQuickGuide(primaryController);
   const padSource = primaryController.touching ? '觸控雙搖桿' :
     primaryController.pad ? primaryController.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
@@ -686,6 +721,24 @@ function updateQuickGuide(controller) {
   if (local.match) setText(score, local.soloBrush ? '進球 ' + local.score[0] : '紅 ' + local.score[0] + ' · 藍 ' + local.score[1]);
 }
 
+function renderControllerHint() {
+  const list = $('controller-hud-live');
+  const seats = isShared() ? 2 : 1;
+  const statuses = Array.from({length:seats},(_,slot)=>{
+    const {pad,profile} = input.controller(slot);
+    return (seats>1?'P'+(slot+1)+' ':'')+(pad ? profile?'已連接':'待校正':groupSeat?'離線':'鍵盤');
+  });
+  setText($('controller-hud-label'),statuses.join(' · '));
+  $('controller-hud-toggle').classList.toggle('connected',Boolean(input.controller(0).profile));
+  list.hidden=!livePadHint;
+  if(!livePadHint)return;
+  setText(list,Array.from({length:seats},(_,slot)=>{
+    const values=latestPilotInput[slot]||{};
+    const motion=['throttle','yaw','pitch','roll'].map((key,i)=>['油','偏','俯','滾'][i]+' '+Math.round(100*(values[key]||0))+'%').join('　');
+    return (seats>1?'P'+(slot+1)+'　':'')+motion;
+  }).join('\n'));
+}
+
 function optionMenu(label, values, selected, run, id) {
   const slot = make('label', label);
   const select = make('select', '', id ? { id } : {});
@@ -705,8 +758,10 @@ function matchOptions(target, includeSize = false) {
   items.push(
     optionMenu('規則設定', Object.entries(profiles).filter(([id]) => id !== 'duel-1v1').map(([id, profile]) => [id, profile.name]),
       options.profileId, value => { options.profileId = value; saveOptions(); }),
-    optionMenu('AI 難度', [['easy','簡單'], ['normal','中等'], ['hard','困難']],
-      options.difficulty, value => { options.difficulty = value; saveOptions(); }),
+    ...(!includeSize ? [
+      optionMenu('AI 進攻強度', aiLevels, options.attackLevel, value => { options.attackLevel = aiLevel(value); saveOptions(); }),
+      optionMenu('AI 防守強度', aiLevels, options.defenseLevel, value => { options.defenseLevel = aiLevel(value); saveOptions(); }),
+    ] : []),
     optionMenu('每局時間', [...(includeSize ? [] : [[60,'1 分鐘快打']]), [120,'2 分鐘'], [180,'3 分鐘'], [240,'4 分鐘'], [300,'5 分鐘']],
       includeSize && options.setSeconds === 60 ? 180 : options.setSeconds, value => { options.setSeconds = Number(value); saveOptions(); }),
     optionMenu('局間休息', [[120,'2 分鐘'], [150,'2 分半'], [180,'3 分鐘'], [240,'4 分鐘'], [300,'5 分鐘']],
@@ -774,6 +829,12 @@ function renderMode() {
       [i + 1, (i < 10 ? '雛鳥' : i < 20 ? '麻雀' : '隼鷹') + ' ' + (i + 1) + '｜' + level.title]),
       selectedLevel, chosen => startLevel(Number(chosen)), 'level');
     selectorSlot.append(selector);
+    if (training.level.opponent) {
+      const key = training.level.opponent === 'attack' ? 'attackLevel' : 'defenseLevel';
+      extra.append(optionMenu(key === 'attackLevel' ? 'AI 進攻強度' : 'AI 防守強度', aiLevels, options[key], value => {
+        options[key] = aiLevel(value); saveOptions(); input.clear(); openMode('training');
+      }));
+    }
   } else if (mode === 'relay') {
     setText(ui['mode-title'], '趣味模式｜'+(relay.solo?'單人':'雙人')+(relay.survival?'生存賽':relay.obstacles?'障礙競速':'交替穿門'));
     setText(ui['mode-copy'], relay.survival ? (relay.solo?'與電腦對戰。':'同機分割對戰。')+
@@ -909,6 +970,8 @@ function openDialog(id) {
     form.elements.namedItem('match-kind').value = Object.hasOwn(matchNames, options.matchKind) ? options.matchKind : 'solo';
     $('match-profile').value = Object.hasOwn(profiles, options.profileId) ? options.profileId : 'course-3v3';
     $('match-round').value = String(options.setSeconds);
+    $('match-attack-level').value = String(options.attackLevel);
+    $('match-defense-level').value = String(options.defenseLevel);
     $('match-advanced').open = options.profileId === 'duel-1v1';
     updateMatchHelp();
   }
@@ -971,6 +1034,7 @@ $('quick-start').onclick = startQuick;
 $('quick-retry').onclick = startQuick;
 $('quick-exit').onclick = () => openMode('free');
 $('match-start-form').onchange = event => {
+  if (event.target.name === 'pilot-role') { audio.enable(); audio.sound('role'); voice.cue(event.target.value === 'striker' ? 'striker' : 'defender'); }
   if (event.target.id === 'match-profile' && event.target.value === 'duel-1v1') $('match-advanced').open = true;
   updateMatchHelp();
 };
@@ -980,9 +1044,12 @@ $('match-start-form').onsubmit = event => {
   options.duelBrush = false;
   options.brushSeconds = 0;
   options.pilotRole = data.get('pilot-role');
+  audio.enable(); audio.sound('role'); voice.cue(options.pilotRole === 'striker' ? 'striker' : 'defender');
   options.matchKind = data.get('match-kind');
   const profile = data.get('profile');
   options.profileId = Object.hasOwn(profiles, profile) ? profile : 'course-3v3';
+  options.attackLevel = aiLevel(data.get('attack-level'), options.attackLevel);
+  options.defenseLevel = aiLevel(data.get('defense-level'), options.defenseLevel);
   if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
   saveOptions();
   $('match-start-dialog').close();
@@ -1159,7 +1226,7 @@ $('sound-settings').replaceChildren(
   check(controls, 'shake', '碰撞鏡頭震動', saveControls),
   range(controls, 'volume', '主音量', 0, 1, .05, saveControls),
   range(controls, 'effects', '音效音量', 0, 1, .05, saveControls),
-  check(controls, 'muted', '靜音', saveControls),
+  check(controls, 'muted', '靜音', () => {if(controls.muted)voice.stop();saveControls();}),
   optionMenu('進球音效', [['horn','競技號角'], ['electronic','電子脈衝'], ['cheer','校園歡呼']], controls.sound,
     value => { controls.sound = value; saveControls(); }),
 );
@@ -1206,7 +1273,6 @@ function renderPadButtons(){
   }));
 }
 
-const padButtonStates = pad => Array.from(pad?.buttons ?? [], b => Boolean(b.pressed || b.value > .68));
 const armText = '可按實體鍵或扳動撥桿，不必查編號；若沒反應，請用下方 USB 訊號監看。';
 function resetArmLearning(message = armText) {
   armLearning = undefined;
@@ -1227,7 +1293,7 @@ function updateArmLearning(pad, running) {
     resetArmLearning('控制器已切換或離線。請重新設定。');
     return;
   }
-  const states = padButtonStates(pad);
+  const states = padButtonStates(pad, armLearning.previous);
   const edges = padPressEdges(armLearning.previous, states, document.hidden);
   armLearning.previous = states;
   if (armLearning.candidate !== undefined || document.hidden) return;
@@ -1316,7 +1382,7 @@ function updatePadMonitor(pad, key) {
     return;
   }
   if (!padMonitor || document.hidden) return;
-  const buttons = padButtonStates(pad);
+  const buttons = padButtonStates(pad, padMonitor.buttons);
   for (const i of padPressEdges(padMonitor.buttons, buttons, false)) padMonitor.events.add('按鍵 ' + (i + 1));
   padMonitor.buttons = buttons;
   for (const [i, value] of pad.axes.entries()) {
@@ -1338,7 +1404,7 @@ function updateControllerPanel() {
   const signature=JSON.stringify([$('pad-player').value,chosen,devices,pad?.axes.length,pad?.buttons.length]);
   $('pad-shortcuts').hidden=!pad?.buttons.length;
   if(pad?.buttons.length){
-    const down=Array.from(pad.buttons,(b,i)=>b.pressed||b.value>.68?i+1:null).filter(Boolean);
+    const down=padButtonStates(pad).flatMap((pressed,i)=>pressed?[i+1]:[]);
     setText($('pad-button-live'),down.length?'按下：按鍵 '+down.join('、'):'尚無按鍵按下');
   }
   if (signature !== controllerSignature) {
@@ -1468,13 +1534,30 @@ $('lan-return').onclick = () => {
   openMode('lan');
 };
 savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
+locale.mount(voice, () => {audio.enable();audio.sound('goal');});
 openMode('free');
-startAccess().then(() => lan.restore());
+startAccess().then(() => { if (!groupCount && !groupSeat) lan.restore(); });
+if (groupCount) mountQuickGroup(groupCount);
+if (groupSeat) {
+  $('quick-players').value = '1';
+  $('quick-players').disabled = true;
+  mountQuickSeat(groupSeat,{
+    start: startQuick,
+    ready: () => Boolean(input.controller(0).profile && view && !$('controller-dialog').open),
+    stop: () => {
+      const pilot = local?.drones.find(value => value.id === local.pilotId);
+      if (pilot) pilot.armed = false;
+      input.clear();
+    },
+  });
+}
 window.addEventListener('pagehide', () => {
+  voice.stop();
   if (local?.trace?.goals.length) saveTrace(local.trace).catch(() => {});
 });
 
 function frame(now) {
+  if (groupCount) return;
   requestAnimationFrame(frame);
   const dt = Math.min(.1, Math.max(0, (now - last) / 1000));
   last = now;
@@ -1484,6 +1567,11 @@ function frame(now) {
   const viewingRules = $('rules-dialog').open;
   const values = input.poll(blocked);
   const partner = input.secondaryInput(blocked);
+  latestPilotInput = [values, partner];
+  if (armLearning && $('controller-dialog').open) {
+    const state = input.calibration;
+    updateArmLearning(input.pad,Boolean(state && !state.done && !state.error));
+  }
   if (mode === 'lan') lan.tick(now, values);
   else {
     lan.tick(now, null);
