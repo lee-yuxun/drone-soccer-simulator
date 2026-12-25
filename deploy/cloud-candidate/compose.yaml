@@ -1,0 +1,59 @@
+# Template only. Not deployed or a purchase commitment.
+# Run from this directory after selecting and reviewing the candidate release.
+# Keep .env and private backups OUTSIDE source control; do not use existing NAS data.
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      SIM_HOST: "0.0.0.0"
+      PORT: "8766"
+      SIM_CLOUD_ACCOUNTS: "1"
+      SIM_PUBLIC_ORIGIN: "https://${SIM_HOSTNAME:?choose a dedicated HTTPS hostname}"
+      SIM_GOOGLE_CLIENT_ID: "${SIM_GOOGLE_CLIENT_ID:?configure the exact host in Google Identity}"
+      SIM_CLOUD_ACCOUNT_FILE: /app/data/cloud-accounts.json
+      SIM_TOURNAMENT_FILE: /app/data/tournaments.json
+      SIM_COMPRESS_STATE: "1"
+      SIM_MAX_ROOMS: "10"
+      SIM_MAX_ACTIVE_MATCHES: "5"
+      SIM_MAX_CONNECTIONS: "80"
+      SIM_MAX_ROOM_MEMBERS: "12"
+    expose: ["8766"]
+    volumes:
+      - cloud_accounts:/app/data
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  gateway:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      SIM_HOSTNAME: "${SIM_HOSTNAME:?choose a dedicated HTTPS hostname}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      app:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  cloud_accounts:
+  caddy_data:
+  caddy_config:

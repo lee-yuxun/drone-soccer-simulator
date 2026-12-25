@@ -11,7 +11,7 @@ const accountId = 'a'.repeat(64), strangerId = 'b'.repeat(64);
 function fixture() {
   let clock = 10_000_000;
   let state = { version: 1, accounts: {}, entitlements: {}, orders: {} };
-  const cloud = createCloudAccess({ clientId, origin, secure: true, operatorTokens: tokens,
+  const cloud = createCloudAccess({ clientId, origin, secure: true, operatorTokens: tokens, legacyAdmin: true,
     now: () => clock, store: { load: () => state, save: value => { state = value; } },
     verifier: async credential => { if (credential === 'alpha') return accountId; if (credential === 'beta') return strangerId; throw Error('bad'); } });
   return { cloud, advance: ms => { clock += ms; }, state: () => state };

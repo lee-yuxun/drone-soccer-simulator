@@ -1,0 +1,12 @@
+# Template: DNS for the dedicated hostname must point to the selected server.
+# The NAS itself is never exposed through this reverse proxy.
+{$SIM_HOSTNAME} {
+    # The private operator plane stays disabled until its access policy is accepted.
+    @operator path /cloud-operator.html /src/sim/cloud-operator.js /api/cloud/operator/* /api/cloud/admin/*
+    respond @operator 404
+    reverse_proxy app:8766
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}

@@ -459,3 +459,10 @@ body[data-device-licenses] .product-demo-binding { display:none; }
 .quick-seat-mode #controller-hud-toggle{font-size:.66rem}
 .quick-seat-mode #role-tag{display:none}
 .quick-seat-mode dialog{max-height:calc(100dvh - 10px);width:calc(100% - 10px);padding:10px}
+
+/* Account-edition teaching and creator controls are hidden in the legacy app. */
+.brand-course-dialog{width:min(840px,calc(100vw - 24px));max-height:90dvh;overflow:auto}
+.brand-course-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-block:18px;align-items:end}
+.brand-course-grid form{display:flex;flex-direction:column;gap:7px}.brand-course-grid label{display:flex;flex-direction:column;gap:5px}
+.brand-course-active{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;background:#172535;border-radius:9px}.brand-course-table{overflow-x:auto}
+.brand-course-table td,.brand-course-table th{white-space:nowrap}.brand-course-dialog h3{margin:18px 0 5px}.brand-course-dialog p{line-height:1.5}

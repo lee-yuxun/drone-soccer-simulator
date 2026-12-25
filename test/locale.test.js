@@ -89,3 +89,25 @@ test('dynamic HUD text can update after language switch without changing origina
   locale.setLanguage('vi');locale.setText(node,'回己方半場');
   assert.equal(node.textContent,'Về nửa sân nhà');
 });
+
+test('all static lobby HTML labels have English and Vietnamese translations', async ()=>{
+ const html=(await readFile(new URL('../cloud-lobby.html',import.meta.url),'utf8')).replace(/<script[\s\S]*?<\/script>/g,'');
+ for(const m of html.matchAll(/>([^<>]*[\u3400-\u9fff][^<>]*)</g)){
+   const text=m[1].trim();if(!text)continue;assert.ok(uiStrings[text]?.en&&uiStrings[text]?.vi,text);
+ }
+});
+test('dynamic quick-group and entitlement labels preserve counts and dates',()=>{
+ assert.equal(translateText('快速體驗 · 4 人','en'),'Quick Experience · 4 players');
+ assert.equal(translateText('玩家 4 遙控器','vi'),'Người chơi 4 bộ điều khiển');
+ assert.equal(translateText('玩家版 · 到期 2027/12/25','en'),'Player edition · Expires 2027/12/25');
+ assert.equal(translateText('須有 10 名真人入席。','en'),'10 human players must be seated.');
+ assert.equal(translateText('第 23 關 · 守門封鎖','en'),'Level 23 · Goal defense');
+});
+test('recorded sprite takes precedence over local speech; mute and dedup remain active',()=>{
+ const fixture=fakeSpeak([V('en-US')]);let played=0;
+ const sprite={play:(lang,type)=>{played++;assert.equal(lang,'en');return type==='goal';},prepare:async()=>true,state:()=> 'ready',watch(){},stop(){}};
+ const s=settings(), voice=createVoiceCue(s,{...fixture,sprite});
+ voice.setLanguage('en');assert.equal(voice.cue('goal','g1'),true);
+ assert.equal(voice.cue('goal','g1'),false);assert.equal(played,1);assert.equal(fixture.sent.length,0);
+ s.muted=true;assert.equal(voice.cue('returned','r1'),false);assert.equal(played,1);
+});

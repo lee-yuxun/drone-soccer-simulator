@@ -1,4 +1,5 @@
 import { uiStrings } from './locale-strings.js';
+import { createVoiceSpritePlayer } from './voice-pack.js';
 
 export const uiLanguages = Object.freeze({'zh-Hant':'繁體中文', en:'English', vi:'Tiếng Việt'});
 export const voiceLanguages = Object.freeze({'zh-TW':'國語・Mandarin', 'nan-TW':'台語・Tâi-gí', 'en':'English', 'vi':'Tiếng Việt', off:'關閉語音'});
@@ -33,6 +34,29 @@ export function translateText(value, lang = 'zh-Hant') {
       [/^玩家 ([1-4]) (.+)$/, m=>(lang==='en'?'Player ':'Người chơi ')+m[1]+' '+translateText(m[2],lang)],
       [/^SET (\d+) · 局勝 (.+)$/, m=>'SET '+m[1]+(lang==='en'?' · wins ':' · số hiệp thắng ')+m[2]],
       [/^犯規 (.+)$/, m=>(lang==='en'?'Fouls ':'Phạm lỗi ')+m[1]],
+      [/^(快速體驗) · (\d+) 人$/,m=>translateText(m[1],lang)+' · '+m[2]+(lang==='en'?' players':' người')],
+      [/^玩家 ([1-4]) 遙控器$/,m=>(lang==='en'?'Player ':'Người chơi ')+m[1]+(lang==='en'?' controller':' bộ điều khiển')],
+      [/^(\d+) 支四軸控制器已辨識；需要 (\d+) 支不同裝置。$/,m=>lang==='en'?m[1]+' four-axis controllers detected; '+m[2]+' distinct devices required.':'Đã nhận '+m[1]+' bộ điều khiển bốn trục; cần '+m[2]+' thiết bị khác nhau.'],
+      [/^完成校正 (\d+)[／\/](\d+)；逐格按控制器設定。$/,m=>lang==='en'?'Calibrated '+m[1]+'/'+m[2]+'. Select controller settings in each panel.':'Đã hiệu chỉnh '+m[1]+'/'+m[2]+'. Chọn cài đặt bộ điều khiển ở từng ô.'],
+      [/^(玩家 [1-4]) 快速體驗$/,m=>translateText(m[1],lang)+' · '+translateText('快速體驗',lang)],
+      [/^第 (\d+) 關 · (.+)$/,m=>(lang==='en'?'Level ':'Cấp độ ')+m[1]+' · '+translateText(m[2],lang)],
+      [/^操控練習 · 完成 (\d+) 項$/,m=>lang==='en'?'Control practice · '+m[1]+' completed':'Luyện điều khiển · đã hoàn thành '+m[1]+' mục'],
+      [/^解鎖後垂直起飛，先到 ([\d.]+) m 的提示圈$/,m=>lang==='en'?'Arm and take off vertically to the '+m[1]+' m marker.':'Mở khóa và cất cánh thẳng đứng đến vòng '+m[1]+' m.'],
+      [/^本局由(.+)獲勝$/,m=>lang==='en'?'Set won by '+translateText(m[1],lang):'Hiệp thắng bởi '+translateText(m[1],lang)],
+      [/^(.+)獲得 10 秒罰球$/,m=>translateText(m[1],lang)+(lang==='en'?' awarded a 10-second penalty':' được phạt đền 10 giây')],
+      [/^(.+)贏得比賽$/,m=>translateText(m[1],lang)+(lang==='en'?' wins the match':' thắng trận')],
+      [/^須有 (\d+) 名真人入席。$/,m=>lang==='en'?m[1]+' human players must be seated.':'Cần '+m[1]+' người chơi thật vào vị trí.'],
+      [/^等待 (\d+) 位飛手按「準備」。$/,m=>lang==='en'?'Waiting for '+m[1]+' pilots to ready up.':'Đang chờ '+m[1]+' phi công sẵn sàng.'],
+      [/^每局 (\d+) 分鐘$/,m=>lang==='en'?m[1]+' min per set':m[1]+' phút mỗi hiệp'],
+      [/^目前顯示 (\d+) 筆訂單。$/,m=>lang==='en'?'Showing '+m[1]+' orders.':'Đang hiển thị '+m[1]+' đơn hàng.'],
+      [/^請選取並複製訂單編號：(.+)$/,m=>(lang==='en'?'Select and copy the order number: ':'Chọn và sao chép mã đơn: ')+m[1]],
+      [/^到期 (.+)$/,m=>(lang==='en'?'Expires ':'Hết hạn ')+m[1]],
+      [/^(\d+) 分鐘$/,m=>m[1]+(lang==='en'?' min':' phút')],
+      [/^(\d+) 秒$/,m=>m[1]+(lang==='en'?' sec':' giây')],
+      [/^(\d+) 分$/,m=>m[1]+(lang==='en'?' points':' điểm')],
+      [/^插槽 (\d+)$/,m=>(lang==='en'?'Slot ':'Khe ')+m[1]],
+      [/^(\d+) 人$/,m=>m[1]+(lang==='en'?' players':' người')],
+      [/^無法開始：(.+)$/,m=>(lang==='en'?'Unable to start: ':'Không thể bắt đầu: ')+translateText(m[1],lang)],
       [/^(.+)（([^）]+)）$/, m=>translateText(m[1],lang)+' ('+m[2]+')'],
     ];
     for (const [p, render] of rules) { const match=text.match(p); if(match){translated=render(match);break;} }
@@ -49,21 +73,27 @@ function safeRead(storage,key,fallback,allowed) {
 function safeWrite(storage,key,value) {
   try { storage?.setItem('drone-soccer:'+key,value); } catch { /* session works without storage */ }
 }
-export function createVoiceCue(settings, { speech = globalThis.speechSynthesis, Utterance = globalThis.SpeechSynthesisUtterance, storage } = {}) {
+export function createVoiceCue(settings, { speech = globalThis.speechSynthesis, Utterance = globalThis.SpeechSynthesisUtterance, storage, sprite = createVoiceSpritePlayer() } = {}) {
   let lang = safeRead(storage,'voice-language','zh-TW',Object.keys(voiceLanguages));
   let lastId = '', lastType = '', lastAt = 0;
   const local = () => {try {return pickLocalVoice(speech?.getVoices()??[],lang);}catch{return null;}};
   function cue(type,id,{preview=false}={}) {
     const phrase=voicePhrases[lang]?.[type], voice=local(), now=Date.now();
-    if (!phrase || !voice || !Utterance || settings.muted || Number(settings.volume)<=0 || Number(settings.effects)<=0) return false;
+    if (!phrase || settings.muted || Number(settings.volume)<=0 || Number(settings.effects)<=0) return false;
     if (!preview && ((id && id===lastId) || (type===lastType && now-lastAt<900))) return false;
+    const volume=Math.min(1,Math.max(0,Number(settings.volume??1)*Number(settings.effects??1)));
+    if(sprite.play(lang,type,volume)) {
+      try{speech?.cancel();}catch{}
+      lastId=id??'';lastType=type;lastAt=now;return true;
+    }
+    if(!voice||!Utterance) return false;
     try {
       // Don't accumulate obsolete callouts during rapid scoring or role changes.
       if (speech.speaking || speech.pending) speech.cancel();
       const utterance = new Utterance(phrase);
       utterance.lang = voice.lang;
       utterance.voice = voice;
-      utterance.volume = Math.min(1,Math.max(0,Number(settings.volume??1)*Number(settings.effects??1)));
+      utterance.volume = volume;
       utterance.rate = 1;
       speech.speak(utterance);
       lastId=id??'';lastType=type;lastAt=now;
@@ -73,9 +103,11 @@ export function createVoiceCue(settings, { speech = globalThis.speechSynthesis, 
   return {
     cue, local,
     get language(){return lang;},
-    setLanguage(value){if(!Object.hasOwn(voiceLanguages,value))return;lang=value;safeWrite(storage,'voice-language',value);try{speech?.cancel();}catch{}},
-    watch(callback){speech?.addEventListener?.('voiceschanged',callback);},
-    stop(){try{speech?.cancel();}catch{}},
+    prepare(){return sprite.prepare(lang);},
+    packState(){return sprite.state(lang);},
+    setLanguage(value){if(!Object.hasOwn(voiceLanguages,value))return;lang=value;safeWrite(storage,'voice-language',value);sprite.stop();try{speech?.cancel();}catch{} if(lang!=='off')sprite.prepare(lang);},
+    watch(callback){sprite.watch(callback);speech?.addEventListener?.('voiceschanged',callback);},
+    stop(){sprite.stop();try{speech?.cancel();}catch{}},
   };
 }
 export function createLocale({ doc = globalThis.document, storage } = {}) {
@@ -120,45 +152,60 @@ export function createLocale({ doc = globalThis.document, storage } = {}) {
     if(!Object.hasOwn(uiLanguages,value))return;
     lang=value;safeWrite(storage,'ui-language',lang);
     if(doc?.documentElement) doc.documentElement.lang=lang;
-    if(doc) doc.title=tr('足球無人機模擬器');
+    if(doc) doc.title=tr(titleSource);
     if(doc?.body)walk(doc.body);
   }
-  function mount(voice, onPreview) {
-    if(!doc?.body||doc.getElementById('sim-ui-language'))return;
-    const el=(tag,text)=>{const n=doc.createElement(tag);if(text)n.textContent=text;return n;};
-    const select=(id,values,current)=>{
-      const node=el('select');node.id=id;node.dataset.localeSkip='';
-      for(const [value,label] of Object.entries(values)){const option=el('option',label);option.value=value;node.append(option);}
-      node.value=current;return node;
-    };
+  const titleSource=doc?.title||'足球無人機模擬器';
+  const el=(tag,text)=>{const n=doc.createElement(tag);if(text)n.textContent=text;return n;};
+  const select=(id,values,current)=>{
+    const node=el('select');node.id=id;node.dataset.localeSkip='';
+    for(const [value,label] of Object.entries(values)){const option=el('option',label);option.value=value;node.append(option);}
+    node.value=current;return node;
+  };
+  function mountInterface(container = doc?.querySelector('.utilities')) {
+    if(!doc?.body||!container||doc.getElementById('sim-ui-language'))return;
     const uiLabel=el('label');uiLabel.style.cssText='display:inline-flex;gap:.35rem;align-items:center;font-size:.85rem;white-space:nowrap';
     const title=el('span','操作語言');
     const uiChoice=select('sim-ui-language',uiLanguages,lang);
     uiChoice.setAttribute('aria-label','Interface language');uiLabel.append(title,uiChoice);
-    doc.querySelector('.utilities')?.append(uiLabel);
-    const media=doc.getElementById('settings-media');
-    const panel=el('div');panel.style.cssText='display:grid;gap:.6rem;margin-top:1rem';
-    const voiceLabel=el('label','語音提示語言 ');
-    const choice=select('sim-voice-language',voiceLanguages,voice.language);
-    voiceLabel.append(choice);
-    const detail=el('small','只使用本機語音；沒有相符語音時保留提示音及文字。');
-    const status=el('p');status.setAttribute('role','status');
-    const preview=el('button','試聽語音');preview.type='button';
-    panel.append(voiceLabel,detail,status,preview);media?.append(panel);
-    function updateStatus(){setText(status,voice.language==='off'?'語音提示關閉':voice.local()?'本機語音可用':'找不到相符本機語音，使用提示音及文字。');}
-    uiChoice.addEventListener('change',()=>{setLanguage(uiChoice.value);updateStatus();});
-    choice.addEventListener('change',()=>{voice.setLanguage(choice.value);updateStatus();});
-    preview.addEventListener('click',()=>{onPreview?.();voice.cue('goal',undefined,{preview:true});updateStatus();});
-    voice.watch(updateStatus);
-    setLanguage(lang);updateStatus();
-    // Watch newly appended menus and dialogs, not frequent gameplay frame attributes.
-    if(typeof MutationObserver==='function'){
+    container.append(uiLabel);
+    uiChoice.addEventListener('change',()=>setLanguage(uiChoice.value));
+    setLanguage(lang);
+    // Watch added menus and dialogs, not frequent gameplay frame attributes.
+    if(typeof MutationObserver==='function'&&!observer){
       observer=new MutationObserver(records=>{
         if(lang==='zh-Hant')return;
-        for(const r of records) for(const n of r.addedNodes) walk(n);
+        for(const r of records)for(const n of r.addedNodes)walk(n);
       });
       observer.observe(doc.body,{childList:true,subtree:true});
     }
   }
-  return {get language(){return lang;},translate:tr,setText,setLanguage,mount};
+  function mount(voice,onPreview) {
+    if(!doc?.body)return;
+    mountInterface();
+    const media=doc.getElementById('settings-media');
+    if(!media||doc.getElementById('sim-voice-language'))return;
+    const panel=el('div');panel.style.cssText='display:grid;gap:.6rem;margin-top:1rem';
+    const voiceLabel=el('label','語音提示語言 ');
+    const choice=select('sim-voice-language',voiceLanguages,voice.language);
+    voiceLabel.append(choice);
+    const detail=el('small','語音素材為 AI 合成，首次載入隨程式下載，之後不需要外部語音服務。');
+    const status=el('p');status.setAttribute('role','status');
+    const preview=el('button','試聽語音');preview.type='button';
+    panel.append(voiceLabel,detail,status,preview);media.append(panel);
+    function updateStatus(){
+      const state=voice.packState();
+      setText(status,voice.language==='off'?'語音提示關閉':state==='ready'?'已載入離線語音素材・AI 合成':
+        state==='loading'?'語音素材待載入':state==='failed'?'語音素材讀取失敗，改用本機語音或提示音及文字。':
+        voice.local()?'本機語音可用':'離線語音素材未載入，使用本機語音或文字提示。');
+    }
+    choice.addEventListener('change',()=>{voice.setLanguage(choice.value);updateStatus();});
+    preview.addEventListener('click',async()=>{onPreview?.();await voice.prepare();voice.cue('goal',undefined,{preview:true});updateStatus();});
+    // Resume audio under the first real gesture; fetch clips only from the app's own origin.
+    const activate=()=>{if(voice.language!=='off')voice.prepare();};
+    doc.addEventListener('pointerdown',activate,{once:true,capture:true});
+    doc.addEventListener('keydown',activate,{once:true,capture:true});
+    voice.watch(updateStatus);setLanguage(lang);updateStatus();
+  }
+  return {get language(){return lang;},translate:tr,setText,setLanguage,mount,mountInterface};
 }

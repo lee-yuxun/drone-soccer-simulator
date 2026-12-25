@@ -32,9 +32,13 @@ export async function startCloudPlay() {
   const lease=readCloudLease(edition);
   // Embedded local practice belongs to its validated top-level session.
   if (window.parent !== window) {
-    try { return Boolean(lease && quickSeat() && window.parent.location.origin === location.origin &&
-      window.parent.document.body.dataset.cloudPlayVerified === 'true' &&
-      new URL(window.parent.location.href).searchParams.get('edition') === edition); } catch { return false; }
+    try {
+      const parentData=window.parent.document.body.dataset;
+      const valid=Boolean(lease && quickSeat() && window.parent.location.origin === location.origin && parentData.cloudPlayVerified === 'true' &&
+        new URL(window.parent.location.href).searchParams.get('edition') === edition && /^[a-f0-9]{64}$/.test(parentData.cloudAccountId));
+      if(valid){document.body.dataset.cloudPlayVerified='true';document.body.dataset.cloudEdition=edition;document.body.dataset.cloudAccountId=parentData.cloudAccountId;}
+      return valid;
+    } catch { return false; }
   }
   let stopped=false;
   const lobby=()=> {
@@ -46,6 +50,7 @@ export async function startCloudPlay() {
   const exit=() => {
     if(stopped)return;stopped=true;
     delete document.body.dataset.cloudPlayVerified;
+    delete document.body.dataset.cloudAccountId;
     document.body.inert=true;
     sessionStorage.removeItem(CLOUD_LEASE_KEY);
     location.replace(lobby().href);
@@ -56,6 +61,8 @@ export async function startCloudPlay() {
       cache:'no-store',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({lease:lease.lease}),signal:AbortSignal.timeout(8000)});
     if(!res.ok)throw Error('工作階段已失效');
+    const verified=await res.json();
+    if(verified.brand!==lease.brand)throw Error('工作階段品牌不符');
   }
   // Same-origin Web Locks prevent a duplicated browser tab from playing with a
   // copied sessionStorage lease. A new device must obtain its own server lease.
@@ -67,7 +74,15 @@ export async function startCloudPlay() {
     }).catch(()=>resolve(false));
   });
   if(!await acquire){exit();return false;}
-  try{await heartbeat();}catch{releaseLock?.();exit();return false;}
+  let accountId;
+  try{
+    await heartbeat();
+    const session=await fetch('/api/cloud/session',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
+    if(!session.ok)throw Error('帳號狀態失效');
+    accountId=(await session.json()).account?.id;
+    if(typeof accountId!=='string'||!/^[a-f0-9]{64}$/.test(accountId))throw Error('帳號識別失效');
+  }catch{releaseLock?.();exit();return false;}
+  document.body.dataset.cloudAccountId=accountId;
   document.body.dataset.cloudPlayVerified='true';
   const features=lease.features || {};
   document.body.dataset.cloudEdition=lease.brand;
@@ -78,7 +93,7 @@ export async function startCloudPlay() {
   style.textContent = [
     '[data-cloud-accounts] #device-button{display:none!important}',
     !features.onlineRooms?'[data-cloud-accounts] [data-dialog="lan-dialog"],[data-cloud-accounts] #quick-room{display:none!important}':'',
-    lease.brand==='creator'?'[data-cloud-accounts] [data-mode="training"],[data-cloud-accounts] [data-dialog="records-dialog"],[data-cloud-accounts] [data-dialog="rules-dialog"],[data-cloud-accounts] #teacher-settings{display:none!important}':''
+    lease.brand==='creator'?'[data-cloud-accounts] [data-mode="training"],[data-cloud-accounts] [data-dialog="records-dialog"],[data-cloud-accounts] [data-dialog="rules-dialog"],[data-cloud-accounts] #teacher-settings,[data-cloud-accounts] [data-settings="course"]{display:none!important}':''
   ].join('\n');
   document.head.append(style);
   const menu=document.querySelector('.topbar nav') || document.querySelector('.topbar');

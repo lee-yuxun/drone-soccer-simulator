@@ -1,12 +1,27 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>帳號版｜營運工作台候選</title><link rel="stylesheet" href="./src/sim/cloud-lobby.css"><script type="module" src="./src/sim/cloud-operator.js"></script></head>
-<body><header><strong>足球無人機｜營運工作台</strong><span class="tag">僅本機隔離 QA</span></header><main><section class="hero"><p class="overline">人工收款・品牌授權</p><h1>訂單開通</h1><p>核對會員編號、實際收款與訂單編號後，再開通一年授權。不可使用真實客戶資料或正式金鑰做隔離驗收。</p></section>
-<section class="account"><form id="operator-form">
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>足球無人機｜營運工作台候選</title><link rel="stylesheet" href="./src/sim/cloud-lobby.css"><script type="module" src="./src/sim/cloud-operator.js"></script></head>
+<body><header><strong>足球無人機｜營運工作台</strong><span class="tag" id="brand-tag">隔離候選版</span></header><main>
+<section class="hero"><p class="overline">人工收款・一年會員</p><h1>訂單與授權</h1><p>登入品牌專用營運帳號，依序建立訂單、人工確認實際收款，再開通授權。隔離驗收不得放入正式客戶資料或密碼。</p></section>
+<p id="operator-status" role="status" aria-live="polite"></p>
+<section class="account" id="login-section"><form id="login-form">
 <label>品牌<select name="brand"><option value="league">K 聯盟</option><option value="creator">三緯列印</option></select></label>
-<label>品牌專用管理憑證<input name="token" type="password" required minlength="32" autocomplete="off"></label>
-<label>會員識別碼<input name="accountId" required pattern="[a-f0-9]{64}" maxlength="64" autocomplete="off"></label>
-<label>營運訂單編號<input name="orderId" required maxlength="80" pattern="[A-Za-z0-9_.\-]{1,80}" autocomplete="off"></label>
+<label>營運人員帳號<input name="operatorId" required maxlength="48" pattern="[A-Za-z0-9_\-]{3,48}" autocomplete="username"></label>
+<label>品牌專用登入憑證<input name="secret" type="password" required minlength="32" maxlength="512" autocomplete="off"></label>
+<button type="submit">登入營運工作台</button></form></section>
+<section id="workspace" hidden>
+<section class="account"><div><h2>營運人員 <span id="operator-id"></span></h2><p>品牌資料已獨立隔離。</p></div><button id="logout" type="button">登出</button></section>
+<section class="account"><form id="create-form"><h2>1. 建立訂單</h2>
+<label>買家會員識別碼<input name="accountId" required pattern="[a-f0-9]{64}" maxlength="64" autocomplete="off" placeholder="由買家從登入頁複製"></label>
 <label>一年會員方案<select name="plan"><option value="learning">學習版</option><option value="player">玩家版（含對戰房）</option></select></label>
-<label class="confirm"><input name="confirmed" required type="checkbox">我已由營運組人工確認此筆實際付款（QA 使用假單）。</label>
-<div class="actions"><button type="button" id="lookup">查詢授權</button><button type="submit" id="grant">確認開通一年</button></div>
-</form></section><p id="operator-status" role="status" aria-live="polite"></p><section class="help"><h2>使用限制</h2><p>此頁不代替收款核對、發票或正式稽核。兩個品牌各有獨立管理憑證；請勿將憑證傳給買家。正式開放前須切換成有權限與稽核紀錄的私有營運入口。</p></section></main>
-<style>#operator-form{width:100%;display:grid;gap:16px}#operator-form label:not(.confirm){display:grid;gap:6px;font-weight:650}#operator-form input:not([type=checkbox]),#operator-form select{font:inherit;width:100%;padding:10px;border:1px solid #c9d7d4;border-radius:9px;background:white}.confirm{font-size:14px}</style></body></html>
+<label>應收金額（新臺幣）<input name="amountNTD" type="number" step="1" min="1" max="1000000" required inputmode="numeric"></label>
+<label>備註（選填）<input name="note" maxlength="200" autocomplete="off" placeholder="避免填入身分證或完整銀行帳號"></label>
+<button type="submit">自動產生訂單編號</button></form></section>
+<section class="account"><div class="wide"><h2>品牌訂單</h2><form id="lookup-form" class="inline"><label>訂單編號<input name="orderId" required maxlength="24" autocomplete="off" placeholder="KLG-日期-編號"></label><button type="submit">查詢</button></form><button id="refresh" type="button">重新整理訂單</button><ul id="orders" class="order-list"></ul><button id="more" type="button" hidden>載入更多</button></div></section>
+<section class="account" id="detail" hidden><div class="wide"><h2>訂單明細 <span id="order-id"></span></h2><button type="button" id="copy-order">複製訂單編號</button><dl id="order-info"></dl>
+<form id="confirm-form" hidden><h3>2. 確認實際收款</h3><label>收到金額（新臺幣）<input name="receivedNTD" type="number" step="1" min="1" max="1000000" required inputmode="numeric"></label><label>交易參考（不填完整銀行資訊）<input name="receiptReference" required maxlength="80" autocomplete="off"></label>
+<label class="confirm"><input type="checkbox" name="confirmed" required>我已人工核對實際入帳及本訂單應收金額。</label><button type="submit">確認已收款</button></form>
+<form id="activate-form" hidden><h3>3. 開通一年授權</h3><label class="confirm"><input type="checkbox" name="confirmed" required>我確認已收款，且要開通本訂單及會員的指定方案。</label><button type="submit">確認開通</button></form>
+<form id="cancel-form" hidden><h3>取消未收款訂單</h3><label>原因<input name="reason" required maxlength="200"></label><label class="confirm"><input type="checkbox" name="confirmed" required>確認尚未收款，取消後保留紀錄。</label><button type="submit" class="secondary">取消訂單</button></form>
+<form id="revoke-form" hidden><h3>撤銷此品牌現有授權</h3><label>原因<input name="reason" required maxlength="200"></label><label class="confirm"><input type="checkbox" name="confirmed" required>確認撤銷該會員當前品牌權益，不包含退款。</label><button type="submit" class="secondary">確認撤銷</button></form>
+<h3>操作歷程</h3><ul id="history" class="order-list"></ul></div></section></section>
+<section class="help"><h2>管理限制</h2><p>不代替銀行收款或退款，不讀 NAS；正式站須核准 HTTPS 專用入口及命名營運帳號。付款由人員親自核對，開通後買家重新整理帳號即可看到授權。登入憑證不寫入瀏覽器儲存。</p></section></main>
+<style>[hidden]{display:none!important}form{width:100%;display:grid;gap:12px}form label:not(.confirm){display:grid;gap:6px;font-weight:650}form input:not([type=checkbox]),form select{font:inherit;width:100%;padding:10px;border:1px solid #c9d7d4;border-radius:9px;background:white}.confirm{font-size:14px}.wide{width:100%}.inline{display:flex;align-items:end;gap:10px}.inline label{flex:1}.order-list{padding:0;list-style:none;display:grid;gap:8px}.order-list li{border:1px solid #dce8e6;border-radius:10px;padding:9px;overflow-wrap:anywhere}.order-list button{width:100%;text-align:left}#detail dl{display:grid;grid-template-columns:max-content 1fr;gap:8px}#detail dd{margin:0;overflow-wrap:anywhere}#detail form{padding:12px 0;border-top:1px solid #dce8e6}.secondary{background:#e7eeed;color:#1f3430}#operator-status{min-height:1.4em;color:#164c47}</style></body></html>

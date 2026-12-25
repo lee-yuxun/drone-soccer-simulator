@@ -65,15 +65,19 @@ const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', (onlineRoo
 
 const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
   secure: Boolean(publicOrigin), deviceLicenses, releaseVersion: process.env.SIM_RELEASE_VERSION, path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
+const cloudWorkbench = cloudAccounts && (cloudLoopbackQA || process.env.SIM_CLOUD_OPERATOR_WORKBENCH === '1');
 const cloud = cloudAccounts ? createCloudAccess({ origin: publicOrigin.origin,
   secure: publicOrigin.protocol === 'https:', clientId: process.env.SIM_GOOGLE_CLIENT_ID,
   operatorTokens: { league: process.env.SIM_LEAGUE_OPERATOR_TOKEN, creator: process.env.SIM_CREATOR_OPERATOR_TOKEN },
+  legacyAdmin: cloudLoopbackQA && process.env.SIM_CLOUD_LEGACY_ADMIN_QA === '1',
+  operatorWorkbench: cloudWorkbench, operatorConfig: process.env.SIM_CLOUD_OPERATORS_JSON, loopbackQA: cloudLoopbackQA,
   path: resolve(process.env.SIM_CLOUD_ACCOUNT_FILE ?? resolve(root, 'data/cloud-accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
-const files = /.(?:html|js|css|glb)$/;
+const files = /.(?:html|js|css|glb|mp3|md)$/;
+const voiceAsset = /^\/src\/sim\/voices\/(?:zh-TW|nan-TW|en|vi)\.mp3$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
+  '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg', '.md': 'text/plain; charset=utf-8' };
 
 let lanDiscoveryWarned = false;
 function lanUrls(preferredAddress) {
@@ -113,9 +117,9 @@ const server = createServer(async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
       if (path.startsWith('/api/cloud/')) return await cloud.route(req, res, path);
       if (path === '/') return res.writeHead(303, { Location: '/cloud-lobby.html' + url.search }).end();
-      const lobbyResource = ['/cloud-lobby.html', '/src/sim/cloud-lobby.js', '/src/sim/cloud-lobby.css'].includes(path) ||
-        cloudLoopbackQA && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path);
-      if (!cloudLoopbackQA && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path)) return res.writeHead(404).end();
+      const lobbyResource = ['/cloud-lobby.html', '/src/sim/cloud-lobby.js', '/src/sim/cloud-lobby.css', '/src/sim/locale.js', '/src/sim/locale-strings.js', '/src/sim/voice-pack.js', '/src/sim/voice-pack-data.js', '/src/sim/voices/nan-TW.mp3', '/src/sim/voices/README.md'].includes(path) ||
+        cloudWorkbench && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path);
+      if (!cloudWorkbench && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path)) return res.writeHead(404).end();
       const entry = ['/index.html', '/models.html'].includes(path);
       const edition = url.searchParams.get('edition');
       if (!lobbyResource && (entry && !['league','creator'].includes(edition) || !cloud.canLoad(req, entry ? edition : undefined))) {
@@ -171,10 +175,10 @@ const server = createServer(async (req, res) => {
       return;
     }
     const authPage = access && ['/login.html', '/admin.html'].includes(path);
-    const cloudLobby = cloud && (path === '/cloud-lobby.html' || cloudLoopbackQA && path === '/cloud-operator.html');
+    const cloudLobby = cloud && (path === '/cloud-lobby.html' || cloudWorkbench && path === '/cloud-operator.html');
     const publicPaths = /^(?:\/(?:index|models|product)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
-    if (!files.test(route) || !authPage && !cloudLobby && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
+    if (!files.test(route) || !authPage && !cloudLobby && !publicPaths.test(route) && !voiceAsset.test(route) && route !== '/src/sim/voices/README.md' || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404).end();
       return;
     }
@@ -196,7 +200,8 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': info.size,
       'Cache-Control': access || cloud ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
-      ...(authPage ? { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" } : {}) });
+      ...(authPage ? { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" } : {}),
+      ...(cloudWorkbench && path === '/cloud-operator.html' ? {'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'} : {}) });
     if (req.method === 'HEAD') res.end();
     else createReadStream(file).on('error', () => res.destroy()).pipe(res);
   } catch {
@@ -270,6 +275,7 @@ function roomListing(room) {
 const lobby = room => {
   const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
     fillAI: room.fillAI === true && !room.brushSeconds,
+    ...(room.brand ? { roundSeconds: room.roundSeconds, selectableFormat: true, requiresFullRoster: room.fillAI === false } : {}),
     brushSeconds: room.brushSeconds ?? 0,
     brushPilotId: room.game?.soloBrush ? room.game.pilotId : null,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
@@ -390,10 +396,22 @@ function handle(socket, msg) {
       return addPlayer(socket, room, token);
     }
     const competitive = cloud ? socket.cloudClaim.brand === 'league' : msg.competitive === true;
-    const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive, fillAI: true,
-      members: new Map(), created: Date.now(), ...(cloud ? { brand: socket.cloudClaim.brand } : {}) };
+    if (cloud && (msg.size !== undefined && ![3, 5].includes(msg.size) ||
+        msg.roundSeconds !== undefined && ![60, 120, 180].includes(msg.roundSeconds) ||
+        msg.fillAI !== undefined && typeof msg.fillAI !== 'boolean')) {
+      return error(socket, '請選擇 3 對 3 或 5 對 5，以及每局 1、2 或 3 分鐘。', 'invalid-format');
+    }
+    const size = (cloud || !competitive) && msg.size === 5 ? 5 : 3;
+    const fillAI = cloud ? msg.fillAI !== false : true;
+    if (cloud && !fillAI && Math.min(maxRoomMembers, maxSockets) < size * 2) {
+      return error(socket, '目前伺服器人數上限不足。請啟用 AI 補位或選擇較小的賽制。', 'room-capacity');
+    }
+    const room = { code: roomCode, size, competitive, fillAI,
+      members: new Map(), created: Date.now(), ...(cloud ? {
+        brand: socket.cloudClaim.brand, roundSeconds: msg.roundSeconds ?? 180,
+      } : {}) };
     rooms.set(room.code, room);
-    return addPlayer(socket, room, undefined, competitive ? { team: 0, role: 'striker' } : undefined);
+    return addPlayer(socket, room, undefined, (competitive || cloud) ? { team: 0, role: 'striker' } : undefined);
   }
   if (msg.type === 'join' && !socket.room) {
     const roomCode = String(msg.room).toUpperCase();
@@ -445,8 +463,28 @@ function handle(socket, msg) {
         lobby(room);
       }
       break;
+    case 'room-format': {
+      if (!room.brand || player.id !== room.hostId || running || room.currentFixture || room.brushSeconds) {
+        return error(socket, '目前無法變更比賽設定。', 'format-locked');
+      }
+      if (![3, 5].includes(msg.size) || ![60, 120, 180].includes(msg.roundSeconds)) {
+        return error(socket, '請選擇 3 對 3 或 5 對 5，以及每局 1、2 或 3 分鐘。', 'invalid-format');
+      }
+      if (!room.fillAI && Math.min(maxRoomMembers, maxSockets) < msg.size * 2) {
+        return error(socket, '目前伺服器人數上限不足。請啟用 AI 補位或選擇較小的賽制。', 'room-capacity');
+      }
+      if (room.size === msg.size && room.roundSeconds === msg.roundSeconds) break;
+      room.size = msg.size;
+      room.roundSeconds = msg.roundSeconds;
+      for (const member of room.members.values()) {
+        if (!rolesFor(room.size).includes(member.role)) { member.team = null; member.role = null; }
+        member.ready = false;
+      }
+      lobby(room);
+      break;
+    }
     case 'size':
-      if (room.competitive || player.id !== room.hostId || running) return;
+      if (room.brand || room.competitive || player.id !== room.hostId || running) return;
       room.size = msg.size === 5 ? 5 : 3;
       for (const member of room.members.values()) {
         if (!rolesFor(room.size).includes(member.role)) { member.team = null; member.role = null; }
@@ -461,14 +499,18 @@ function handle(socket, msg) {
       }
       break;
     case 'brush-format':
-      if (player.id === room.hostId && !room.record && !running && [0, 60, 120].includes(msg.seconds)) {
+      if (!room.brand && player.id === room.hostId && !room.record && !running && [0, 60, 120].includes(msg.seconds)) {
         room.brushSeconds = msg.seconds;
         for (const member of room.members.values()) member.ready = false;
         lobby(room);
       }
       break;
     case 'fill-ai':
-      if (player.id === room.hostId && room.competitive && !room.record && !running && !room.brushSeconds && typeof msg.enabled === 'boolean') {
+      if (player.id === room.hostId && (room.competitive || room.brand) && !room.record && !running && !room.brushSeconds && typeof msg.enabled === 'boolean') {
+        if (room.brand && !msg.enabled && Math.min(maxRoomMembers, maxSockets) < room.size * 2)
+          return error(socket, '目前伺服器人數上限不足，必須使用 AI 補位。', 'room-capacity');
+        if (room.brand && room.fillAI !== msg.enabled)
+          for (const member of room.members.values()) member.ready = false;
         room.fillAI = msg.enabled;
         lobby(room);
       }
@@ -477,22 +519,22 @@ function handle(socket, msg) {
       if (player.id !== room.hostId || running || room.currentFixture || (room.record && room.nextFixture === null)) return;
       const brushSeconds = room.brushSeconds ?? 0;
       const roster = brushSeconds ? [player] : [...room.members.values()].filter(member => member.socket && member.team != null);
-      if (!brushSeconds && room.competitive && !room.fillAI && roster.length !== room.size * 2) {
-        return error(socket, '3 對 3 對戰需六名線上飛手就位。');
+      if (!brushSeconds && (room.competitive || room.brand) && !room.fillAI && roster.length !== room.size * 2) {
+        return error(socket, room.brand ? room.size + ' 對 ' + room.size + ' 對戰需 ' + room.size * 2 + ' 名線上飛手就位。' : '3 對 3 對戰需六名線上飛手就位。', 'seats-unready');
       }
       if (!roster.length || roster.some(member => !member.ready)) return error(socket, '至少一名飛手入席，且所有已入席的線上飛手都須準備。');
       if (runningMatches() >= maxMatches) {
         counts.matchesRejected++;
         return error(socket, '同時開賽已達上限。可留在房間，等其他比賽結束再開始。', 'match-capacity');
       }
-      const profileId = Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
+      const profileId = !room.brand && room.size === 3 && Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;
-      const setSeconds = [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
-      const breakSeconds = [120, 150, 180, 240, 300].includes(msg.breakSeconds) ? msg.breakSeconds : 120;
+      const setSeconds = room.brand ? room.roundSeconds : [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
+      const breakSeconds = !room.brand && [120, 150, 180, 240, 300].includes(msg.breakSeconds) ? msg.breakSeconds : 120;
       const tournamentFixture = room.record?.event.fixtures.find(fixture => fixture.id === room.nextFixture);
       room.game = gameCreate({ mode: 'lan', size: room.size, profileId, pilotId: brushSeconds ? player.id : undefined,
-        settings: { height: msg.height === 4 ? 4 : 3, setSeconds, breakSeconds, brushSeconds },
-        roster: roster.map(publicSeat), difficulty: msg.difficulty,
+        settings: { height: !room.brand && msg.height === 4 ? 4 : 3, setSeconds, breakSeconds, brushSeconds },
+        roster: roster.map(publicSeat), difficulty: room.brand ? 'normal' : msg.difficulty,
         teamNames: tournamentFixture?.teams.map(index => room.record.event.teams[index]) });
       if (room.record) room.currentFixture = room.nextFixture;
       lobby(room);

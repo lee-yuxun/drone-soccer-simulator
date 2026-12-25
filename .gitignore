@@ -2,3 +2,6 @@ node_modules/
 .DS_Store
 /dist/
 /data/
+
+/deploy/cloud-candidate/.env
+/deploy/cloud-candidate/backups/

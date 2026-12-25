@@ -16,19 +16,25 @@
 <div><h2 id="account-heading">登入會員</h2><p id="account-status" role="status" aria-live="polite">正在確認登入狀態…</p></div>
 <div id="google-signin"></div><div id="account-reference" hidden><label for="account-id">會員識別碼（供訂單核對）</label><input id="account-id" readonly><button id="copy-account" type="button">複製會員編號</button></div><button id="logout" type="button" hidden>登出</button>
 </section>
+<p id="invite-notice" class="account" hidden role="status"></p>
 <div class="brands">
 <article class="brand league" data-edition="league">
 <div class="badge">K LEAGUE</div><h2>K 聯盟｜競技教學版</h2><p>課堂訓練、正式規則、隊伍與競技。</p>
-<ul><li>30 級飛行訓練與教學紀錄（規劃）</li><li>正式賽制、雲端房間與排行榜（規劃）</li></ul>
+<ul><li>30 級飛行訓練、班級與學員本機進度</li><li>競技房間與規則教學；跨設備進度及排行榜尚未提供</li></ul>
 <p class="entitlement" aria-live="polite">尚未確認權限</p><button type="button" data-play="league" disabled>開始練習</button>
 </article>
 <article class="brand creator" data-edition="creator">
 <div class="badge">3D PRINTING · CREATOR</div><h2>三緯列印｜創客體驗版</h2><p>產品展示、休閒飛行與創客課程。</p>
-<ul><li>快速體驗、障礙與穿越、同機多人（規劃）</li><li>休閒好友房、相容遙控器設定（規劃）</li></ul>
+<ul><li>創客展示工作台、快速體驗、障礙與穿越</li><li>休閒好友房、同機多人與本機遙控器設定</li></ul>
 <p class="entitlement" aria-live="polite">尚未確認權限</p><button type="button" data-play="creator" disabled>開始體驗</button>
 </article>
 </div>
-<section class="help"><h2>如何開通？</h2><ol><li>使用自己的 Google 帳號登入。</li><li>向相應品牌營運窗口確認訂單與匯款，等待人工確認。</li><li>重新整理此頁，選擇已開通的品牌開始遊玩。</li></ol><p>此為開發候選，未正式販售；舊版離線授權不受影響。品牌名稱暫作版面識別，正式標誌與功能待確認。</p></section>
+<section class="account orders" id="buyer-orders" hidden aria-labelledby="buyer-orders-heading">
+<div><h2 id="buyer-orders-heading">我的訂單</h2><p>查看訂單編號、方案、應付金額和開通狀態；只顯示這個帳號的訂單。</p></div>
+<button type="button" id="refresh-orders">重新整理訂單</button>
+<p id="buyer-orders-status" role="status" aria-live="polite">正在讀取訂單…</p><div id="buyer-order-list"></div><button type="button" id="more-orders" hidden>顯示更多訂單</button>
+</section>
+<section class="help"><h2>如何開通？</h2><ol><li>使用自己的 Google 帳號登入。</li><li>複製會員編號給相應品牌營運窗口，由營運組建立訂單。</li><li>在「我的訂單」核對訂單編號與金額，依營運組提供的付款方式付款。未確認款項前不會開通。</li><li>營運組確認收款並開通後，重新整理此頁，選擇已開通的品牌開始遊玩。</li></ol><p>此為開發候選，未正式販售；舊版離線授權不受影響。品牌名稱暫作版面識別，正式標誌與功能待確認。</p></section>
 <p id="notice" aria-live="assertive" role="alert"></p>
 </main>
 <dialog id="takeover"><h2>這個帳號正在另一個工作階段使用</h2><p>繼續會中止原工作階段，可能會影響進行中的比賽。</p><div class="actions"><button id="cancel-takeover" type="button">取消</button><button id="confirm-takeover" type="button">中止舊工作階段並開始</button></div></dialog>
