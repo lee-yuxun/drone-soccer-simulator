@@ -76,6 +76,7 @@
         </select>
       </div>
       <button type="button" id="goal-fullscreen" hidden>全螢幕</button>
+      <aside id="controller-hud" aria-label="控制器即時狀態"><button type="button" id="controller-hud-toggle" aria-pressed="false" title="顯示／隱藏即時操控"><span aria-hidden="true">🎮</span> <span id="controller-hud-label">控制器</span></button><output id="controller-hud-live" hidden></output></aside>
       <p id="role-tag" class="role-chip">▲ 紅隊 · 得分手</p>
       <div class="lensbar lensbar-p2" id="camera-p2-panel" hidden>
         <label for="camera-p2">玩家 2 視角</label>
@@ -171,6 +172,8 @@
 <dialog id="quick-dialog" aria-labelledby="quick-title">
   <div class="dialog-head"><h2 id="quick-title">快速體驗</h2><button type="button" data-close>取消</button></div>
   <p>操控練習最多 1 分鐘。接著練習穿門得分與攔截防守，各有 30 秒，完成任務就自動進階。最後進行單人刷分賽與 AI 對戰，各 1 分鐘，每場前有 5 秒說明與倒數。</p>
+  <label class="quick-player-choice">同機玩家數 <select id="quick-players"><option value="1">單人</option><option value="2">雙人</option><option value="3">三人</option><option value="4">四人（四格分割）</option></select></label>
+  <p>2–4 人各自練習相同課程，每人需一支 USB 四軸控制器。</p>
   <button type="button" class="primary" id="quick-start">開始快速體驗</button>
 </dialog>
 <dialog id="match-start-dialog" aria-labelledby="match-start-title">

@@ -78,6 +78,12 @@ export function padCommands(pad,custom={}){
   used.add(i);return true;
  });
 }
+// Some USB adapters expose analog button values below 0.68. Hysteresis
+// avoids repeating a command when a value jitters near the press threshold.
+export function padButtonStates(pad, previous = []) {
+  return Array.from(pad?.buttons ?? [], (button, index) => Boolean(button?.pressed ||
+    Number(button?.value) >= (previous[index] ? .15 : .30)));
+}
 export function padPressEdges(previous,current,blocked){
  if(blocked||previous.length!==current.length)return [];
  return current.flatMap((pressed,i)=>pressed&&!previous[i]?[i]:[]);

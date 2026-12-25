@@ -3,7 +3,7 @@ import { mountDevice } from './device.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
-import { changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
+import { padButtonStates, changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
 import { createView } from './view.js';
@@ -14,11 +14,15 @@ import { createOnlineMotion } from './online-motion.js';
 import { startAccess } from './access-ui.js';
 import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, quickControlCount, quickCues, quickPhases, quickRemaining } from './quick-experience.js';
 
+import { quickGroupCount, quickSeat, mountQuickGroup, mountQuickSeat, openQuickGroup } from './quick-group.js';
+const groupCount = quickGroupCount();
+const groupSeat = quickSeat();
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
 const course = { ...courseDefaults, ...read('teacher', {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
   brushSeconds: 0, duelBrush: false, soloBrushSeconds: 60,
   ...read('match-options', {}) };
+if (groupSeat) controls.quality = 'low';
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單機單人對戰', versus: '單機雙人對戰', coop: '單機雙人合作' };
@@ -33,9 +37,11 @@ const relayBestKey = () => 'gate-relay-best-' + relayPlayers + '-' + relayVarian
 let relayBest = 0;
 let view;
 try {
-  view = createView($('stage'));
-  view.quality(controls.quality);
-  view.shake(controls.shake);
+  if (!groupCount) {
+    view = createView($('stage'));
+    view.quality(controls.quality);
+    view.shake(controls.shake);
+  }
 } catch (error) {
   $('webgl-fallback').hidden = false;
   console.error('WebGL setup:', error);
@@ -74,14 +80,22 @@ let armLearning;
 let calibrationState;
 let localPausedBeforeReplay = false;
 let timing = {};
-const input = makeInput(controls, action, saveControls);
+const input = makeInput(controls, action, saveControls, groupSeat);
+let latestPilotInput = [{},{}];
+let livePadHint = read('live-pad-hint', false);
+$('controller-hud-toggle').setAttribute('aria-pressed', String(livePadHint));
+$('controller-hud-toggle').onclick = () => {
+  livePadHint = !livePadHint;
+  store('live-pad-hint',livePadHint);
+  $('controller-hud-toggle').setAttribute('aria-pressed',String(livePadHint));
+};
 const onlineMotion = createOnlineMotion();
 const touchToggle = $('touch-toggle');
 const touchHelp = $('touch-help');
 const touchDevice = matchMedia('(any-pointer: coarse)');
 let touchPreference = read('touch-enabled', true);
 function updateTouch(available = true) {
-  const supported = touchDevice.matches || navigator.maxTouchPoints > 0;
+  const supported = !groupSeat && (touchDevice.matches || navigator.maxTouchPoints > 0);
   const enabled = supported && touchPreference;
   touchToggle.hidden = !supported;
   touchToggle.setAttribute('aria-pressed', String(enabled));
@@ -266,6 +280,7 @@ function makeQuickPhase() {
 }
 
 function startQuick() {
+  if (!groupSeat && openQuickGroup(Number($('quick-players').value))) return;
   $('quick-dialog').close();
   quickRun = newQuickExperience(Date.now());
   openMode('quick');
@@ -601,6 +616,7 @@ function updateHud(now) {
   ui.reset.disabled = mode === 'lan' || briefing || quick && quickRun.finished || replay.active;
   ui.pause.disabled = briefing;
   const primaryController = input.controller(0);
+  renderControllerHint();
   if (quick && !briefing && !quickRun.finished) updateQuickGuide(primaryController);
   const padSource = primaryController.touching ? '觸控雙搖桿' :
     primaryController.pad ? primaryController.profile ? 'ELRS／手把' : '手把待校正' : '鍵盤';
@@ -684,6 +700,24 @@ function updateQuickGuide(controller) {
   const score = $('quick-score');
   score.hidden = !local.match;
   if (local.match) setText(score, local.soloBrush ? '進球 ' + local.score[0] : '紅 ' + local.score[0] + ' · 藍 ' + local.score[1]);
+}
+
+function renderControllerHint() {
+  const list = $('controller-hud-live');
+  const seats = isShared() ? 2 : 1;
+  const statuses = Array.from({length:seats},(_,slot)=>{
+    const {pad,profile} = input.controller(slot);
+    return (seats>1?'P'+(slot+1)+' ':'')+(pad ? profile?'已連接':'待校正':groupSeat?'離線':'鍵盤');
+  });
+  setText($('controller-hud-label'),statuses.join(' · '));
+  $('controller-hud-toggle').classList.toggle('connected',Boolean(input.controller(0).profile));
+  list.hidden=!livePadHint;
+  if(!livePadHint)return;
+  setText(list,Array.from({length:seats},(_,slot)=>{
+    const values=latestPilotInput[slot]||{};
+    const motion=['throttle','yaw','pitch','roll'].map((key,i)=>['油','偏','俯','滾'][i]+' '+Math.round(100*(values[key]||0))+'%').join('　');
+    return (seats>1?'P'+(slot+1)+'　':'')+motion;
+  }).join('\n'));
 }
 
 function optionMenu(label, values, selected, run, id) {
@@ -1206,7 +1240,6 @@ function renderPadButtons(){
   }));
 }
 
-const padButtonStates = pad => Array.from(pad?.buttons ?? [], b => Boolean(b.pressed || b.value > .68));
 const armText = '可按實體鍵或扳動撥桿，不必查編號；若沒反應，請用下方 USB 訊號監看。';
 function resetArmLearning(message = armText) {
   armLearning = undefined;
@@ -1227,7 +1260,7 @@ function updateArmLearning(pad, running) {
     resetArmLearning('控制器已切換或離線。請重新設定。');
     return;
   }
-  const states = padButtonStates(pad);
+  const states = padButtonStates(pad, armLearning.previous);
   const edges = padPressEdges(armLearning.previous, states, document.hidden);
   armLearning.previous = states;
   if (armLearning.candidate !== undefined || document.hidden) return;
@@ -1316,7 +1349,7 @@ function updatePadMonitor(pad, key) {
     return;
   }
   if (!padMonitor || document.hidden) return;
-  const buttons = padButtonStates(pad);
+  const buttons = padButtonStates(pad, padMonitor.buttons);
   for (const i of padPressEdges(padMonitor.buttons, buttons, false)) padMonitor.events.add('按鍵 ' + (i + 1));
   padMonitor.buttons = buttons;
   for (const [i, value] of pad.axes.entries()) {
@@ -1338,7 +1371,7 @@ function updateControllerPanel() {
   const signature=JSON.stringify([$('pad-player').value,chosen,devices,pad?.axes.length,pad?.buttons.length]);
   $('pad-shortcuts').hidden=!pad?.buttons.length;
   if(pad?.buttons.length){
-    const down=Array.from(pad.buttons,(b,i)=>b.pressed||b.value>.68?i+1:null).filter(Boolean);
+    const down=padButtonStates(pad).flatMap((pressed,i)=>pressed?[i+1]:[]);
     setText($('pad-button-live'),down.length?'按下：按鍵 '+down.join('、'):'尚無按鍵按下');
   }
   if (signature !== controllerSignature) {
@@ -1469,12 +1502,27 @@ $('lan-return').onclick = () => {
 };
 savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
 openMode('free');
-startAccess().then(() => lan.restore());
+startAccess().then(() => { if (!groupCount && !groupSeat) lan.restore(); });
+if (groupCount) mountQuickGroup(groupCount);
+if (groupSeat) {
+  $('quick-players').value = '1';
+  $('quick-players').disabled = true;
+  mountQuickSeat(groupSeat,{
+    start: startQuick,
+    ready: () => Boolean(input.controller(0).profile && view && !$('controller-dialog').open),
+    stop: () => {
+      const pilot = local?.drones.find(value => value.id === local.pilotId);
+      if (pilot) pilot.armed = false;
+      input.clear();
+    },
+  });
+}
 window.addEventListener('pagehide', () => {
   if (local?.trace?.goals.length) saveTrace(local.trace).catch(() => {});
 });
 
 function frame(now) {
+  if (groupCount) return;
   requestAnimationFrame(frame);
   const dt = Math.min(.1, Math.max(0, (now - last) / 1000));
   last = now;
@@ -1484,6 +1532,11 @@ function frame(now) {
   const viewingRules = $('rules-dialog').open;
   const values = input.poll(blocked);
   const partner = input.secondaryInput(blocked);
+  latestPilotInput = [values, partner];
+  if (armLearning && $('controller-dialog').open) {
+    const state = input.calibration;
+    updateArmLearning(input.pad,Boolean(state && !state.done && !state.error));
+  }
   if (mode === 'lan') lan.tick(now, values);
   else {
     lan.tick(now, null);
