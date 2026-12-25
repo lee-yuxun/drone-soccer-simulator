@@ -48,6 +48,7 @@
       <div class="team blue"><strong id="blue-score">00</strong><span id="blue-team">藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
       <p id="brush-status" role="status" hidden></p>
     </header>
+    <div id="return-notice" class="return-notice" role="status" aria-live="polite" hidden><strong>⚠ 回場提醒 · <span id="return-notice-teams"></span></strong><span id="return-notice-copy"></span></div>
     <p id="access-update-notice" class="room-connection-notice" role="status" hidden></p>
     <p id="room-connection-notice" class="room-connection-notice" role="status" hidden></p>
     <section id="quick-guide" aria-labelledby="quick-phase-title" hidden>
@@ -187,6 +188,9 @@
     <details id="match-advanced">
       <summary><span>進階設定</span><small id="match-settings-summary"></small></summary>
       <div class="match-config">
+        <label class="match-duration">AI 進攻強度 <select name="attack-level" id="match-attack-level"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+        <label class="match-duration">AI 防守強度 <select name="defense-level" id="match-defense-level"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+        <small>1 最簡單，10 最困難；僅影響電腦球機。</small>
         <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
         <fieldset class="brush-duration">
           <legend>玩家 1 的角色</legend>

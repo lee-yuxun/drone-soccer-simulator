@@ -3,6 +3,7 @@ import { mountDevice } from './device.js';
 import { $, button, make, store, read, download, csv, makeAudio, makeInput, humanKey, labelKeys, secondKeyLabels } from './browser.js';
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
+import { aiLevel, aiLevelFromDifficulty, returnReminderTeams } from './ai-intensity.js';
 import { changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
@@ -19,6 +20,9 @@ const course = { ...courseDefaults, ...read('teacher', {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
   brushSeconds: 0, duelBrush: false, soloBrushSeconds: 60,
   ...read('match-options', {}) };
+options.attackLevel = aiLevel(options.attackLevel, aiLevelFromDifficulty(options.difficulty));
+options.defenseLevel = aiLevel(options.defenseLevel, aiLevelFromDifficulty(options.difficulty));
+const aiLevels = Array.from({ length: 10 }, (_, index) => [index + 1, String(index + 1)]);
 const cameras = ['sideline', 'follow', 'fpv', 'goal', 'top', 'orbit'];
 const initialCamera = 'follow';
 const matchNames = { solo: '單機單人對戰', versus: '單機雙人對戰', coop: '單機雙人合作' };
@@ -240,6 +244,7 @@ function openMode(value) {
   };
   local = mode === 'quick' ? makeQuickPhase() : gameCreate({ mode, level: selectedLevel, profileId: mode === 'match' ? options.profileId : 'course-3v3',
     pilotRole: options.pilotRole, matchKind: options.matchKind, relaySolo: relay?.solo && !relay.survival, controls, course, settings, difficulty: options.difficulty,
+    attackLevel: options.attackLevel, defenseLevel: options.defenseLevel,
   });
   if(relay?.survival && relay.solo) local.drones[1].armed=true;
   timing = {};
@@ -465,6 +470,11 @@ function updateHud(now) {
   const training = mode === 'training' ? local.training : null;
   const soloBrush = state.soloBrush;
   const teamNames = state.duelBrush ? pilotNames : state.teamNames ?? TEAM_NAMES;
+  const returnNotice = $('return-notice');
+  const pendingReturn = replay.active || state.mode === 'relay' ? [] : returnReminderTeams(state);
+  returnNotice.hidden = pendingReturn.length === 0;
+  setText($('return-notice-teams'), pendingReturn.map(team => teamNames[team]).join(' / '));
+  setText($('return-notice-copy'), state.brushSeconds ? '回到己方半場後才能再次得分' : '全隊飛行中的球機回到己方半場後才能再次得分');
   setText(ui['red-team'], mode === 'relay' ? relay.survival ? '玩家 1 損傷' : relay.solo ? '得分' : '玩家 1' : soloBrush ? '進球' : teamNames[0]);
   setText(ui['blue-team'], relay ? relay.survival ? (relay.solo?'電腦 損傷':'玩家 2 損傷') : relay.solo ? '碰撞' : '玩家 2' : teamNames[1]);
   setText(ui['red-score'], relay?.survival ? relay.survival.seats[0].damage+'%' : String(relay ? relayNet(relay,0) : state.score[0]).padStart(2, '0'));
@@ -705,8 +715,10 @@ function matchOptions(target, includeSize = false) {
   items.push(
     optionMenu('規則設定', Object.entries(profiles).filter(([id]) => id !== 'duel-1v1').map(([id, profile]) => [id, profile.name]),
       options.profileId, value => { options.profileId = value; saveOptions(); }),
-    optionMenu('AI 難度', [['easy','簡單'], ['normal','中等'], ['hard','困難']],
-      options.difficulty, value => { options.difficulty = value; saveOptions(); }),
+    ...(!includeSize ? [
+      optionMenu('AI 進攻強度', aiLevels, options.attackLevel, value => { options.attackLevel = aiLevel(value); saveOptions(); }),
+      optionMenu('AI 防守強度', aiLevels, options.defenseLevel, value => { options.defenseLevel = aiLevel(value); saveOptions(); }),
+    ] : []),
     optionMenu('每局時間', [...(includeSize ? [] : [[60,'1 分鐘快打']]), [120,'2 分鐘'], [180,'3 分鐘'], [240,'4 分鐘'], [300,'5 分鐘']],
       includeSize && options.setSeconds === 60 ? 180 : options.setSeconds, value => { options.setSeconds = Number(value); saveOptions(); }),
     optionMenu('局間休息', [[120,'2 分鐘'], [150,'2 分半'], [180,'3 分鐘'], [240,'4 分鐘'], [300,'5 分鐘']],
@@ -774,6 +786,12 @@ function renderMode() {
       [i + 1, (i < 10 ? '雛鳥' : i < 20 ? '麻雀' : '隼鷹') + ' ' + (i + 1) + '｜' + level.title]),
       selectedLevel, chosen => startLevel(Number(chosen)), 'level');
     selectorSlot.append(selector);
+    if (training.level.opponent) {
+      const key = training.level.opponent === 'attack' ? 'attackLevel' : 'defenseLevel';
+      extra.append(optionMenu(key === 'attackLevel' ? 'AI 進攻強度' : 'AI 防守強度', aiLevels, options[key], value => {
+        options[key] = aiLevel(value); saveOptions(); input.clear(); openMode('training');
+      }));
+    }
   } else if (mode === 'relay') {
     setText(ui['mode-title'], '趣味模式｜'+(relay.solo?'單人':'雙人')+(relay.survival?'生存賽':relay.obstacles?'障礙競速':'交替穿門'));
     setText(ui['mode-copy'], relay.survival ? (relay.solo?'與電腦對戰。':'同機分割對戰。')+
@@ -909,6 +927,8 @@ function openDialog(id) {
     form.elements.namedItem('match-kind').value = Object.hasOwn(matchNames, options.matchKind) ? options.matchKind : 'solo';
     $('match-profile').value = Object.hasOwn(profiles, options.profileId) ? options.profileId : 'course-3v3';
     $('match-round').value = String(options.setSeconds);
+    $('match-attack-level').value = String(options.attackLevel);
+    $('match-defense-level').value = String(options.defenseLevel);
     $('match-advanced').open = options.profileId === 'duel-1v1';
     updateMatchHelp();
   }
@@ -983,6 +1003,8 @@ $('match-start-form').onsubmit = event => {
   options.matchKind = data.get('match-kind');
   const profile = data.get('profile');
   options.profileId = Object.hasOwn(profiles, profile) ? profile : 'course-3v3';
+  options.attackLevel = aiLevel(data.get('attack-level'), options.attackLevel);
+  options.defenseLevel = aiLevel(data.get('defense-level'), options.defenseLevel);
   if (data.has('round-seconds')) options.setSeconds = Number(data.get('round-seconds'));
   saveOptions();
   $('match-start-dialog').close();

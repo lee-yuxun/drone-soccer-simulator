@@ -401,3 +401,7 @@ body[data-device-licenses] .product-demo-binding { display:none; }
 #survival-controls button kbd{margin-inline-start:.45rem;font-size:.78em}
 
 #match-start-form [hidden] { display: none !important; }
+
+/* Persistent high-contrast return reminder; separate from transient collision toast. */
+.return-notice{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 12px;border-block:2px solid #f4c542;background:#3f2708;color:#fff4ca;text-align:center;font-size:clamp(.87rem,1.9vw,1.05rem);line-height:1.25}
+.return-notice strong{font-size:1.08em;color:#ffdf65}.return-notice[hidden]{display:none}

@@ -4,6 +4,7 @@ import { autopilot, boundDrone, clamp, collideDrones, crossedGoal, distance, dro
 import { evaluateTraining, levels, newTraining, tipDuration } from './training.js';
 import { hitGoalRing } from './goal-motion.js';
 import { newTrace, recordFrame, recordGoal } from './trace.js';
+import { aiLevel, aiTuning, applyAIIntensity } from './ai-intensity.js';
 
 const randomId = () => globalThis.crypto?.randomUUID?.() ?? (Date.now() + '-' + Math.random().toString(36).slice(2));
 const homeSide = team => team === 0 ? -1 : 1;
@@ -32,6 +33,7 @@ export function gameCreate(options = {}) {
   const teamSize = attackDuel || brushSeconds ? 1 : size === 5 ? 5 : size === 3 ? 3 : profile.teamSize;
   const game = {
     id: randomId(), options, mode, pilotId, profileId, teamSize, difficulty, match, practice, attackDuel,
+    attackLevel: aiLevel(options.attackLevel, null), defenseLevel: aiLevel(options.defenseLevel, null),
     teamNames: attackDuel ? (pilotRole === 'defender' ? ['守門方', '球機方'] : ['球機方', '守門方']) : options.teamNames,
     pilotRole: !brushSeconds && pilotRole === 'defender' ? 'defender' : 'striker',
     matchKind: attackDuel || duelBrush ? 'versus' : !soloBrush && ['versus', 'coop'].includes(options.matchKind) ? options.matchKind : 'solo',
@@ -283,7 +285,8 @@ function aiControl(game, drone, index) {
   const defending = drone.role === 'defender';
   const sign = homeSide(drone.team);
   const goal = game.goals.find(goal => goal.direction === -sign);
-  const gain = { easy: .75, normal: 1.12, hard: 1.55 }[game.difficulty] ?? 1.1;
+  const tuning = aiTuning(drone.role, game.difficulty, game.attackLevel, game.defenseLevel);
+  const { gain, tracking } = tuning;
   if (drone.flipped) {
     turtle(drone);
     return neutral();
@@ -294,6 +297,12 @@ function aiControl(game, drone, index) {
     target = point(1.56 * sign, 2, Math.sin(game.time * 1.8) * .42);
   } else if (game.mode === 'training' && defending) {
     target = point(1.48 * sign, 2, Math.sin(game.time * 1.2) * .50);
+    const rival = game.drones.find(other => other.team !== drone.team && other.role === 'striker' && other.active);
+    if (tracking !== null && rival) {
+      // A stronger virtual goalkeeper follows the incoming player's height and lateral position.
+      target.y = 2 + clamp(rival.p.y - 2, -.40, .40) * tracking;
+      target.z = target.z * (1 - tracking) + clamp(rival.p.z, -.56, .56) * tracking;
+    }
   } else if (!game.penalty && game.blocked[drone.team]) {
     target = point((1.45 + index % 3 * .31) * sign, 1.42 + index % 2 * .52, (index % 5 - 2) * .36);
     if (inHome(drone)) target.x = drone.p.x;
@@ -307,7 +316,7 @@ function aiControl(game, drone, index) {
     const rival = game.drones.find(other => other.team !== drone.team && other.role === 'striker');
     target = point((defending ? 1.68 : .85 + index % 4 * .23) * sign,
       defending ? 1.85 + .12 * Math.sin(game.time) : 1.20 + index % 3 * .23,
-      defending ? clamp(rival?.p.z ?? .28, -.47, .47) + Math.sin(game.time * 1.1) * .22 :
+      defending ? clamp(rival?.p.z ?? .28, -.47, .47) * (tracking === null ? 1 : .30 + .70 * tracking) + Math.sin(game.time * 1.1) * .22 :
         (index % 2 ? -.82 : .82) + .11 * Math.sin(game.time + index));
   }
   for (const other of game.drones) {
@@ -320,7 +329,7 @@ function aiControl(game, drone, index) {
   if (game.match && !game.penalty) {
     for (const ring of game.goals) routeAroundGoal(drone, ring, target);
   }
-  return autopilot(drone, target, gain);
+  return applyAIIntensity(autopilot(drone, target, gain), tuning);
 }
 
 function observeContacts(game, drone) {
