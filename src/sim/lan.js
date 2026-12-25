@@ -37,7 +37,7 @@ function roomEndpoint(raw) {
   return url.href;
 }
 
-export function makeLan(onState, onMessage, options, controls) {
+export function makeLan(onState, onMessage, options, controls, onRole = () => {}) {
   let client;
   let member;
   let lobby;
@@ -307,7 +307,10 @@ export function makeLan(onState, onMessage, options, controls) {
         notifyRoom();
         status('已加入房間。');
       } else if (message.type === 'lobby') {
+        const before = lobby?.members?.find(seat=>seat.id===member);
+        const after = message.members?.find(seat=>seat.id===member);
         lobby = message;
+        if (after && (before?.role !== after.role || before?.team !== after.team)) onRole(after.role);
         if (organizer && lobby.tournament && !bookmarks.some(entry => entry.endpoint === endpoint && entry.room === lobby.room)) {
           const { title, period } = lobby.tournament;
           bookmarks = [{ ...session, title, period }, ...bookmarks];
