@@ -3,6 +3,7 @@
 import { createHash, createPublicKey, randomBytes, verify, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createOperatorWorkflow, parseOperators } from './cloud-operator.mjs';
 
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const LEASE_MS = 75_000;
@@ -99,6 +100,9 @@ function fileStore(path) {
   try { state = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (state.version !== 1 || ['accounts','entitlements','orders'].some(k =>
     !state[k] || typeof state[k] !== 'object' || Array.isArray(state[k]))) throw Error('Invalid cloud account store');
+  if (state.commerce !== undefined && (!state.commerce || !Array.isArray(state.commerce.audit) ||
+      ['orders','requests','sequence'].some(k=>!state.commerce[k]||typeof state.commerce[k]!=='object'||Array.isArray(state.commerce[k]))))
+    throw Error('Invalid commerce store');
   return { load: () => state, save(next) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path + '.tmp', JSON.stringify(next), { mode: 0o600 });
@@ -107,11 +111,12 @@ function fileStore(path) {
   } };
 }
 
-export function createCloudAccess({ path, origin, secure, clientId, operatorTokens,
+export function createCloudAccess({ path, origin, secure, clientId, operatorTokens, legacyAdmin = false,
+    operatorWorkbench = false, operatorConfig, loopbackQA = false,
     now = Date.now, verifier = googleVerifier({ clientId, now }), store = fileStore(path) }) {
   if (!origin || !/^https?:\/\//.test(origin)) throw Error('Cloud account service requires an origin');
-  if (!operatorTokens || BRANDS.some(b => typeof operatorTokens[b] !== 'string' || operatorTokens[b].length < 32) ||
-      equals(operatorTokens.league, operatorTokens.creator)) throw Error('Each brand needs a distinct operator token (32+ characters)');
+  if (legacyAdmin && (!operatorTokens || BRANDS.some(b => typeof operatorTokens[b] !== 'string' || operatorTokens[b].length < 32) ||
+      equals(operatorTokens.league, operatorTokens.creator))) throw Error('Each QA brand needs a distinct token (32+ characters)');
   let state = store.load();
   const sessions = new Map(), challenges = new Map(), leases = new Map(), attempts = new Map();
   const key = (id, brand) => id + ':' + brand;
@@ -121,20 +126,38 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
     store.save(next);
     state = next;
   }
+  const workbench = operatorWorkbench ? createOperatorWorkflow({ origin, secure,
+    operators: parseOperators(operatorConfig, {loopbackQA, fallbackTokens: operatorTokens}), now,
+    getState:()=>state, update }) : null;
   function prune() {
+    workbench?.prune();
     const time = now();
     for (const [k, v] of challenges) if (v <= time) challenges.delete(k);
     for (const [k, v] of sessions) if (v.expires <= time) sessions.delete(k);
     for (const [k, v] of leases) if (!session(v.sid) || !validLease(v.sid, v.secret)) leases.delete(k);
     for (const [k, v] of attempts) if (v.expires <= time) attempts.delete(k);
   }
-  function limited(req) {
+  // Keep nonce and valid-login budgets distinct. A shared school NAT / HTTPS proxy
+  // can handle a 30-seat class with headroom. Forwarded headers are never trusted here.
+  function bucketLimited(req, category, max, consume = true) {
     const addr = req.socket.remoteAddress ?? '?';
-    if (attempts.size >= 2000 && !attempts.has(addr)) return true;
-    const entry = attempts.get(addr) ?? { count: 0, expires: now() + 60_000 };
-    if (entry.expires <= now()) { entry.count = 0; entry.expires = now() + 60_000; }
-    attempts.set(addr, entry); return ++entry.count > 30;
+    const k = category+':'+addr, global = category+':global';
+    if (attempts.size >= 4000 && !attempts.has(k)) return true;
+    const entryFor = name => {
+      let value = attempts.get(name);
+      if (!value || value.expires <= now()) value = {count:0,expires:now()+60_000};
+      return value;
+    };
+    const local = entryFor(k), total = entryFor(global);
+    const globalMax = category === 'failed' ? 240 : 2000;
+    if (local.count >= max || total.count >= globalMax) return true;
+    if (consume) { local.count++;total.count++;attempts.set(k,local);attempts.set(global,total); }
+    return false;
   }
+  const failLogin = (req,res,message) => {
+    bucketLimited(req,'failed',20,true);
+    return json(res,401,{error:message});
+  };
   function session(sid) {
     const s = sessions.get(sid);
     return s && s.expires > now() ? s : null;
@@ -156,10 +179,11 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
   }
   function describe(sid) {
     const s = session(sid);
-    if (!s) return { account: null, entitlements: [], play: null, googleClientId: clientId };
+    if (!s) return { account: null, entitlements: [], trialAvailable: [], play: null, googleClientId: clientId };
     const active = leases.get(s.id);
     const l = active && validLease(active.sid, active.secret);
     return { account: { id: s.id }, googleClientId: clientId,
+      trialAvailable: BRANDS.filter(brand=>!state.entitlements[key(s.id,brand)] && state.accounts[s.id]?.trials?.[brand]===undefined),
       entitlements: BRANDS.flatMap(brand => {
         const e = entitlement(s.id, brand);
         return e ? [{ brand, plan: e.plan, expiresAt: e.expiresAt }] : [];
@@ -214,23 +238,41 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
       const sid = readCookie(req, COOKIE);
       if (req.method === 'POST' && req.headers.origin !== origin)
         return json(res, 403, { error: '來源不符。' });
+      if (route.startsWith('/api/cloud/operator/')) {
+        if (!workbench) return json(res,404,{error:'營運工作台未開啟。'});
+        return workbench.route(req,res,route);
+      }
       if (req.method === 'GET' && route === '/api/cloud/session') return json(res, 200, describe(sid));
+      if (req.method === 'GET' && route === '/api/cloud/orders') {
+        const s=session(sid);
+        if(!s)return json(res,401,{error:'請先登入。'});
+        const rows=Object.values(state.commerce?.orders??{}).filter(o=>o.accountId===s.id)
+          .sort((a,b)=>b.createdAt-a.createdAt||b.id.localeCompare(a.id));
+        const cursor=new URL(req.url??route, origin).searchParams.get('cursor');
+        const start=cursor?rows.findIndex(o=>o.id===cursor)+1:0;
+        if(cursor&&!start)return json(res,400,{error:'查詢游標無效。'});
+        const page=rows.slice(start,start+50);
+        return json(res,200,{orders:page.map(o=>({brand:o.brand,orderId:o.id,plan:o.plan,amountNTD:o.amountNTD,
+          status:o.state,createdAt:o.createdAt,activatedAt:o.activatedAt??null,expiresAt:o.expiresAt??null})),
+          nextCursor:rows.length>start+page.length?page.at(-1).id:null});
+      }
       if (route === '/api/cloud/nonce' && req.method === 'POST') {
-        if (limited(req) || challenges.size >= 2000) return json(res, 429, { error: '稍後再試。' });
+        if (bucketLimited(req,'nonce',120) || challenges.size >= 2000) return json(res, 429, { error: '稍後再試。' });
+        challenges.delete(readCookie(req, NONCE_COOKIE));
         const nonce = opaque();
         challenges.set(nonce, now() + NONCE_MS);
         return json(res, 200, { nonce }, { 'Set-Cookie': cookie(NONCE_COOKIE, nonce, NONCE_MS / 1000, secure) });
       }
       if (route === '/api/cloud/login' && req.method === 'POST') {
-        if (limited(req)) return json(res, 429, { error: '稍後再試。' });
+        if (bucketLimited(req,'login',120) || bucketLimited(req,'failed',20,false)) return json(res, 429, { error: '稍後再試。' });
         const { credential } = await body(req);
         const nonce = readCookie(req, NONCE_COOKIE);
         const deadline = challenges.get(nonce);
         challenges.delete(nonce); // consume before awaiting signature checks; replay fails
-        if (!deadline || deadline <= now()) return json(res, 401, { error: '請重新登入。' });
+        if (!deadline || deadline <= now()) return failLogin(req,res,'請重新登入。');
         let id;
-        try { id = await verifier(credential, nonce); } catch { return json(res, 401, { error: '登入驗證失敗。' }); }
-        if (!idPattern.test(id)) return json(res, 401, { error: '登入驗證失敗。' });
+        try { id = await verifier(credential, nonce); } catch { return failLogin(req,res,'登入驗證失敗。'); }
+        if (!idPattern.test(id)) return failLogin(req,res,'登入驗證失敗。');
         if (!state.accounts[id]) update(next => { next.accounts[id] = { id, trials: {} }; });
         if (sessions.size >= 10000) return json(res, 503, { error: '登入容量已滿。' });
         if (sid) sessions.delete(sid);
@@ -241,6 +283,7 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
       }
       // Operator endpoints never accept a customer's session as authorization.
       if (route === '/api/cloud/admin/grant' || route === '/api/cloud/admin/revoke' || route === '/api/cloud/admin/status') {
+        if (!legacyAdmin) return json(res,404,{error:'舊直接發證 API 已停用。'});
         if (req.method !== 'POST') return json(res, 405, { error: '僅接受 POST。' });
         const input = await body(req);
         const { accountId, brand, orderId, plan } = input;

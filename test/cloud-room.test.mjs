@@ -33,6 +33,8 @@ test('account-edition HTTP + real WebSocket upgrade and room isolation', { timeo
     SIM_LEAGUE_OPERATOR_TOKEN:tokens.league, SIM_CREATOR_OPERATOR_TOKEN:tokens.creator,
     SIM_CLOUD_ACCOUNT_FILE:join(dir,'accounts.json'), SIM_TOURNAMENT_FILE:join(dir,'tournaments.json'),
     SIM_METRICS_INTERVAL_SECONDS:'0' };
+  delete env.SIM_CLOUD_LEGACY_ADMIN_QA;
+  delete env.SIM_CLOUD_OPERATORS_JSON;
   for (const name of ['SIM_ADMIN_TOKEN','SIM_DEVICE_LICENSES','SIM_ONLINE_ROOMS','SIM_ALLOWED_ORIGINS']) delete env[name];
   const child = spawn(process.execPath,['--import',preload,'scripts/server.mjs'],{env,stdio:['ignore','pipe','pipe']});
   let logs=''; child.stdout.on('data',c=>logs+=c);child.stderr.on('data',c=>logs+=c);
@@ -62,9 +64,23 @@ test('account-edition HTTP + real WebSocket upgrade and room isolation', { timeo
       return { cookie:result.cookies[0].split(';')[0], id:result.body.account.id };
     }
     async function grant(account, brand, plan, orderId) {
-      const res = await post('/api/cloud/admin/grant',{accountId:account.id,brand,plan,orderId},null,
+      const legacy = await post('/api/cloud/admin/grant',{accountId:account.id,brand,plan,orderId},null,
         {authorization:'Bearer '+tokens[brand]});
-      assert.equal(res.status,200);
+      assert.equal(legacy.status,404);
+      const op=await post('/api/cloud/operator/login',{brand,operatorId:brand+'-qa',secret:tokens[brand]});
+      assert.equal(op.status,200);
+      const cookie=op.cookies[0].split(';')[0];
+      const created=await post('/api/cloud/operator/order/create',{accountId:account.id,plan,amountNTD:999,
+        note:'synthetic',requestId:crypto.randomUUID()},cookie);
+      assert.equal(created.status,201);
+      const id=created.body.order.id;
+      assert.equal((await post('/api/cloud/operator/order/activate',{orderId:id,confirmed:true},cookie)).status,409);
+      assert.equal((await post('/api/cloud/operator/order/confirm',{orderId:id,receivedNTD:999,receiptReference:'QA',confirmed:true},cookie)).status,200);
+      assert.equal((await post('/api/cloud/operator/order/activate',{orderId:id,confirmed:true},cookie)).status,200);
+      const buyer=await fetch(origin+'/api/cloud/orders',{headers:{Cookie:account.cookie}});
+      assert.equal(buyer.status,200);
+      const own=await buyer.json();assert.ok(own.orders.some(o=>o.orderId===id&&o.status==='activated'));
+      assert.ok(!JSON.stringify(own).includes('receiptReference'));
     }
     async function play(account, brand, takeOver=false) {
       return post('/api/cloud/play/start',{brand,takeOver},account.cookie);

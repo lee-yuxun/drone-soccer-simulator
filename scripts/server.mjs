@@ -65,9 +65,12 @@ const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', (onlineRoo
 
 const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
   secure: Boolean(publicOrigin), deviceLicenses, releaseVersion: process.env.SIM_RELEASE_VERSION, path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
+const cloudWorkbench = cloudAccounts && (cloudLoopbackQA || process.env.SIM_CLOUD_OPERATOR_WORKBENCH === '1');
 const cloud = cloudAccounts ? createCloudAccess({ origin: publicOrigin.origin,
   secure: publicOrigin.protocol === 'https:', clientId: process.env.SIM_GOOGLE_CLIENT_ID,
   operatorTokens: { league: process.env.SIM_LEAGUE_OPERATOR_TOKEN, creator: process.env.SIM_CREATOR_OPERATOR_TOKEN },
+  legacyAdmin: cloudLoopbackQA && process.env.SIM_CLOUD_LEGACY_ADMIN_QA === '1',
+  operatorWorkbench: cloudWorkbench, operatorConfig: process.env.SIM_CLOUD_OPERATORS_JSON, loopbackQA: cloudLoopbackQA,
   path: resolve(process.env.SIM_CLOUD_ACCOUNT_FILE ?? resolve(root, 'data/cloud-accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
@@ -114,8 +117,8 @@ const server = createServer(async (req, res) => {
       if (path.startsWith('/api/cloud/')) return await cloud.route(req, res, path);
       if (path === '/') return res.writeHead(303, { Location: '/cloud-lobby.html' + url.search }).end();
       const lobbyResource = ['/cloud-lobby.html', '/src/sim/cloud-lobby.js', '/src/sim/cloud-lobby.css'].includes(path) ||
-        cloudLoopbackQA && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path);
-      if (!cloudLoopbackQA && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path)) return res.writeHead(404).end();
+        cloudWorkbench && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path);
+      if (!cloudWorkbench && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path)) return res.writeHead(404).end();
       const entry = ['/index.html', '/models.html'].includes(path);
       const edition = url.searchParams.get('edition');
       if (!lobbyResource && (entry && !['league','creator'].includes(edition) || !cloud.canLoad(req, entry ? edition : undefined))) {
@@ -171,7 +174,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     const authPage = access && ['/login.html', '/admin.html'].includes(path);
-    const cloudLobby = cloud && (path === '/cloud-lobby.html' || cloudLoopbackQA && path === '/cloud-operator.html');
+    const cloudLobby = cloud && (path === '/cloud-lobby.html' || cloudWorkbench && path === '/cloud-operator.html');
     const publicPaths = /^(?:\/(?:index|models|product)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
     if (!files.test(route) || !authPage && !cloudLobby && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
@@ -196,7 +199,8 @@ const server = createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': info.size,
       'Cache-Control': access || cloud ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
-      ...(authPage ? { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" } : {}) });
+      ...(authPage ? { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" } : {}),
+      ...(cloudWorkbench && path === '/cloud-operator.html' ? {'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'} : {}) });
     if (req.method === 'HEAD') res.end();
     else createReadStream(file).on('error', () => res.destroy()).pipe(res);
   } catch {
