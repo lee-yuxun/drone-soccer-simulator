@@ -383,6 +383,11 @@
         <p id="lan-directory-status" role="status"></p>
         <ul id="lan-room-list" class="lan-room-list"></ul>
       </section>
+      <div id="lan-cloud-create-format" class="form-grid" hidden>
+        <label>對戰人數 <select id="lan-cloud-create-size"><option value="3">3 對 3（最多 6 人）</option><option value="5">5 對 5（最多 10 人）</option></select></label>
+        <label>每局時間 <select id="lan-cloud-create-time"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option></select></label>
+        <label><input type="checkbox" id="lan-cloud-create-ai" checked> 允許 AI 補空位</label>
+      </div>
       <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
       <details id="lan-host-share" open hidden>
         <summary>分享區網入口</summary>
@@ -450,6 +455,11 @@
         </div>
       </div>
     </details>
+    <div id="lan-cloud-lobby-format" class="form-grid" hidden>
+      <label>對戰人數 <select id="lan-cloud-lobby-size"><option value="3">3 對 3</option><option value="5">5 對 5</option></select></label>
+      <label>每局時間 <select id="lan-cloud-lobby-time"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180">3 分鐘</option></select></label>
+      <p>更改賽制會清除準備狀態，請玩家重新確認。</p>
+    </div>
     <div id="seats" class="seats"></div>
     <p id="lan-ai-setting" hidden><label><input type="checkbox" id="lan-fill-ai"> 開賽時由 AI 補空位</label></p>
     <p id="lan-ai-status" aria-live="polite"></p>

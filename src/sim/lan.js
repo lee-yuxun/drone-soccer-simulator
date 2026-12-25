@@ -66,7 +66,14 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
   const canQuickCreate = !staticHost() || configured;
   const hostedRooms = document.body.hasAttribute('data-online-rooms') || configured;
   $('lan-tournament-create').hidden = hostedRooms;
-  const createRoom = () => ({ type: 'create', size: 3, competitive: !document.body.hasAttribute('data-cloud-accounts') || readCloudLease()?.features?.competitiveRooms === true });
+  const cloudMode = document.body.hasAttribute('data-cloud-accounts');
+  const createSize = $('lan-cloud-create-size'), createTime = $('lan-cloud-create-time'), createAI = $('lan-cloud-create-ai');
+  const lobbySize = $('lan-cloud-lobby-size'), lobbyTime = $('lan-cloud-lobby-time');
+  $('lan-cloud-create-format').hidden = !cloudMode;
+  if (cloudMode) $('lan-create').textContent = '建立雲端房間';
+  const createRoom = () => ({ type: 'create', size: cloudMode ? Number(createSize.value) : 3,
+    competitive: !cloudMode || readCloudLease()?.features?.competitiveRooms === true,
+    ...(cloudMode ? { roundSeconds: Number(createTime.value), fillAI: createAI.checked } : {}) });
   quickRoom.hidden = !canQuickCreate;
   quickRoom.onclick = () => {
     if (!dialog.open) dialog.showModal();
@@ -99,13 +106,14 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
   const status = text => { $('lan-status').textContent = text; };
   endpointInput.value = invitedEndpoint ?? (staticHost() ? read('room-endpoint', '') : '');
   advanced.open = Boolean(invitedEndpoint);
-  $('lan-online-help').hidden = !canQuickCreate;
+  $('lan-online-help').hidden = !canQuickCreate || cloudMode;
+  if (cloudMode) { advanced.hidden = true; endpointInput.disabled = true; }
   if (roomCode.test(inviteCode ?? '')) codeInput.value = inviteCode.toUpperCase();
   $('lan-public-help').hidden = !staticHost() || configured;
   function updateEntry() {
     const remote = staticHost() && !configured && !advanced.open;
     $('lan-room-controls').hidden = remote;
-    $('lan-practice').hidden = remote;
+    $('lan-practice').hidden = remote || cloudMode;
   }
   updateEntry();
   advanced.addEventListener('toggle', updateEntry);
@@ -121,7 +129,7 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
     const address = hostNetwork.value;
     $('lan-host-share').hidden = !address;
     directory.hidden = !address;
-    $('lan-host-hint').hidden = Boolean(address);
+    $('lan-host-hint').hidden = Boolean(address) || cloudMode;
     $('lan-host-network-label').hidden = hostNetwork.options.length < 2;
     hostLink.value = address ? new URL('?lan=1', address).href : '';
     setInviteQr($('lan-host-qr'), address);
@@ -390,7 +398,7 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
   function enter(packet, fromDirectory = false) {
     if (client || session) return;
     try {
-      const external = !fromDirectory && advanced.open ? endpointInput.value.trim() : '';
+      const external = !cloudMode && !fromDirectory && advanced.open ? endpointInput.value.trim() : '';
       const target = roomEndpoint(external);
       if (staticHost()) store('room-endpoint', external);
       chooseSeatOnJoin = packet.intent === 'play';
@@ -405,10 +413,14 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
     const address = sameServer ? addressChoice.value : '';
     const link = new URL(address || location.pathname, location.origin);
     link.searchParams.set('room', lobby.room);
+    if (cloudMode) {
+      const edition = readCloudLease()?.brand;
+      if (['league', 'creator'].includes(edition)) link.searchParams.set('edition', edition);
+    }
     if (!sameServer && !(configured && endpoint === roomEndpoint(''))) link.searchParams.set('server', endpoint);
     inviteInput.value = link.href;
     setInviteQr(qrImage, address, lobby.room);
-    $('lan-share-copy').textContent = address ? '請玩家連上同一個 Wi‑Fi，再掃描或開啟連結。' :
+    $('lan-share-copy').textContent = cloudMode ? '將連結傳給受邀玩家；使用同版本已開通雲端對戰的帳號即可選擇席位。' : address ? '請玩家連上同一個 Wi‑Fi，再掃描或開啟連結。' :
       '將連結傳給受邀玩家；知道連結或房間代碼的人可加入。';
   }
   addressChoice.onchange = updateInvite;
@@ -456,9 +468,10 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
     const oldHost = lobby.competitive && !event && typeof lobby.fillAI !== 'boolean';
     const fillAI = lobby.fillAI === true && !event;
     const aiSeats = lobby.size * 2 - signedIn.length;
-    const enoughPlayers = ready > 0 && ready === signedIn.length && (brush || fillAI || !lobby.competitive || aiSeats === 0);
+    const needsFullRoster = lobby.requiresFullRoster === true || lobby.competitive && !fillAI;
+    const enoughPlayers = ready > 0 && ready === signedIn.length && (brush || !needsFullRoster || aiSeats === 0);
     $('lan-room').textContent = '房間 ' + lobby.room + ' · ' + (brush ? '刷分賽 ' + lobby.brushSeconds / 60 + ' 分鐘' :
-      lobby.size + ' 對 ' + lobby.size + (lobby.competitive ? ' 對戰' : ' 練習')) + ' · 真人已準備 ' + ready + '/' + signedIn.length;
+      lobby.size + ' 對 ' + lobby.size + (lobby.competitive ? ' 對戰' : ' 練習') + (lobby.roundSeconds ? ' · 每局 ' + lobby.roundSeconds / 60 + ' 分鐘' : '')) + ' · 真人已準備 ' + ready + '/' + signedIn.length;
     if (shareRoom !== lobby.room) {
       shareRoom = lobby.room;
       share.open = host;
@@ -477,18 +490,24 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
     $('lan-start').hidden = !host;
     $('lan-start').textContent = event ? '開始這場賽事' : '開始比賽';
     $('lan-start').disabled = !online || locked || !enoughPlayers;
-    $('lan-ai-setting').hidden = brush || !host || Boolean(event) || !lobby.competitive || oldHost;
+    $('lan-ai-setting').hidden = brush || !host || Boolean(event) || !lobby.competitive && !lobby.selectableFormat || oldHost;
     fillAIControl.checked = fillAI;
     fillAIControl.disabled = !online || locked;
     const aiNotice = brush ? '房主操控唯一一台得分手，其他玩家可觀戰。' :
       oldHost ? '房主服務版本較舊。請房主更新並重新啟動服務，再建立房間使用 AI 補位。' :
-      fillAI ? '開賽時由 AI 補 ' + aiSeats + ' 席。' : lobby.competitive ? '須有六名真人入席。' : '';
+      fillAI ? '開賽時由 AI 補 ' + aiSeats + ' 席。' : needsFullRoster ? lobby.selectableFormat ? '須有 ' + lobby.size * 2 + ' 名真人入席。' : '須有六名真人入席。' : '';
     const readyNotice = !signedIn.length ? '請先選擇飛手席位。' :
       ready < signedIn.length ? '等待 ' + (signedIn.length - ready) + ' 位飛手按「準備」。' :
       enoughPlayers ? host ? '可以開始比賽。' : '等待房主開始比賽。' : '';
     $('lan-ai-status').textContent = locked ? '' : [aiNotice, readyNotice].filter(Boolean).join(' ');
     $('lan-return').hidden = !lobby.hasMatch;
-    $('lan-match-settings').hidden = !host;
+    $('lan-match-settings').hidden = !host || cloudMode;
+    $('lan-cloud-lobby-format').hidden = !host || !cloudMode || !lobby.selectableFormat || brush;
+    if (cloudMode && lobby.selectableFormat) {
+      lobbySize.value = String(lobby.size);
+      lobbyTime.value = String(lobby.roundSeconds);
+      lobbySize.disabled = lobbyTime.disabled = !online || locked;
+    }
     for (const input of $('room-options').querySelectorAll('select')) input.disabled = !online || locked;
     const size = $('room-size');
     size.value = lobby.size;
@@ -522,7 +541,9 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
   $('lan-invite').onclick = () => { if (lobby) copyLink(inviteInput); };
   $('lan-watch').onclick = () => send({ type: 'seat', team: null });
   $('lan-ready').onclick = () => send({ type: 'ready' });
-  $('lan-start').onclick = () => send({ type: 'start', ...options() });
+  $('lan-start').onclick = () => send(cloudMode ? { type: 'start' } : { type: 'start', ...options() });
+  const updateCloudFormat = () => send({ type: 'room-format', size: Number(lobbySize.value), roundSeconds: Number(lobbyTime.value) });
+  lobbySize.onchange = lobbyTime.onchange = updateCloudFormat;
   fillAIControl.onchange = () => send({ type: 'fill-ai', enabled: fillAIControl.checked });
   function leaveRoom() {
     send({ type: 'leave' });
