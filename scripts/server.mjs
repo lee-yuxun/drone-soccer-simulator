@@ -15,6 +15,7 @@ import { profiles, rolesFor, STEP } from '../src/sim/config.js';
 import { createTournament, recordTournamentResult } from '../src/sim/tournament.js';
 import { loadTournaments, organizerKey } from './tournament-store.mjs';
 import { createAccess } from './access.mjs';
+import { createCloudAccess } from './cloud-access.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const port = Number(process.env.SIM_PORT ?? process.env.PORT ?? 8766);
@@ -31,6 +32,14 @@ if (deviceLicenses && (process.env.SIM_BROWSER_LICENSE_QA !== '1' || process.env
 }
 if (deviceLicenses && !managed) throw Error('開啟授權測試時需要設定 SIM_ADMIN_TOKEN。');
 const onlineRooms = process.env.SIM_ONLINE_ROOMS === '1';
+const cloudAccounts = process.env.SIM_CLOUD_ACCOUNTS === '1';
+const cloudLoopbackQA = process.env.SIM_CLOUD_LOOPBACK_QA === '1' && process.env.NODE_ENV !== 'production' &&
+  ['127.0.0.1', 'localhost'].includes(host) && ['127.0.0.1', 'localhost'].includes(publicOrigin?.hostname);
+if (cloudAccounts && (onlineRooms || lan || managed || deviceLicenses || !publicOrigin ||
+    (publicOrigin.protocol !== 'https:' && !(cloudLoopbackQA && publicOrigin.protocol === 'http:')) ||
+    publicOrigin.href !== publicOrigin.origin + '/')) {
+  throw Error('帳號雲端候選版使用獨立 HTTPS 網域，不得與原本 LAN、公開或設備授權模式混用。');
+}
 if (onlineRooms && (lan || managed || !publicOrigin || publicOrigin.protocol !== 'https:' ||
     publicOrigin.href !== publicOrigin.origin + '/')) {
   throw Error('公開一鍵開房必須使用 HTTPS 的 SIM_PUBLIC_ORIGIN，且不能同時使用 --lan 或帳號服務。');
@@ -48,14 +57,18 @@ function integerSetting(name, fallback, min, max) {
   }
   return value;
 }
-const maxRooms = integerSetting('SIM_MAX_ROOMS', onlineRooms ? 10 : 30, 1, 100);
-const maxMatches = integerSetting('SIM_MAX_ACTIVE_MATCHES', onlineRooms ? Math.min(5, maxRooms) : maxRooms, 1, maxRooms);
-const maxSockets = integerSetting('SIM_MAX_CONNECTIONS', onlineRooms ? 80 : 200, 6, 500);
-const maxRoomMembers = integerSetting('SIM_MAX_ROOM_MEMBERS', onlineRooms ? 12 : 20, 6, 20);
-const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', onlineRooms ? 60 : 0, 0, 3600);
+const maxRooms = integerSetting('SIM_MAX_ROOMS', (onlineRooms || cloudAccounts) ? 10 : 30, 1, 100);
+const maxMatches = integerSetting('SIM_MAX_ACTIVE_MATCHES', (onlineRooms || cloudAccounts) ? Math.min(5, maxRooms) : maxRooms, 1, maxRooms);
+const maxSockets = integerSetting('SIM_MAX_CONNECTIONS', (onlineRooms || cloudAccounts) ? 80 : 200, 6, 500);
+const maxRoomMembers = integerSetting('SIM_MAX_ROOM_MEMBERS', (onlineRooms || cloudAccounts) ? 12 : 20, 6, 20);
+const metricsSeconds = integerSetting('SIM_METRICS_INTERVAL_SECONDS', (onlineRooms || cloudAccounts) ? 60 : 0, 0, 3600);
 
 const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN, origin: publicOrigin?.origin,
   secure: Boolean(publicOrigin), deviceLicenses, releaseVersion: process.env.SIM_RELEASE_VERSION, path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
+const cloud = cloudAccounts ? createCloudAccess({ origin: publicOrigin.origin,
+  secure: publicOrigin.protocol === 'https:', clientId: process.env.SIM_GOOGLE_CLIENT_ID,
+  operatorTokens: { league: process.env.SIM_LEAGUE_OPERATOR_TOKEN, creator: process.env.SIM_CREATOR_OPERATOR_TOKEN },
+  path: resolve(process.env.SIM_CLOUD_ACCOUNT_FILE ?? resolve(root, 'data/cloud-accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
 const files = /.(?:html|js|css|glb)$/;
@@ -93,8 +106,20 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
-    if ((onlineRooms || access) && publicOrigin && path !== '/healthz' && req.headers.host !== publicOrigin.host) {
+    if ((onlineRooms || access || cloud) && publicOrigin && path !== '/healthz' && req.headers.host !== publicOrigin.host) {
       return res.writeHead(421).end();
+    }
+    if (cloud && path !== '/healthz') {
+      res.setHeader('Cache-Control', 'no-store');
+      if (path.startsWith('/api/cloud/')) return await cloud.route(req, res, path);
+      if (path === '/') return res.writeHead(303, { Location: '/cloud-lobby.html' + url.search }).end();
+      const lobbyResource = ['/cloud-lobby.html', '/src/sim/cloud-lobby.js', '/src/sim/cloud-lobby.css'].includes(path);
+      const entry = ['/index.html', '/models.html'].includes(path);
+      const edition = url.searchParams.get('edition');
+      if (!lobbyResource && (entry && !['league','creator'].includes(edition) || !cloud.canLoad(req, entry ? edition : undefined))) {
+        if (entry) return res.writeHead(303, { Location: '/cloud-lobby.html' + url.search }).end();
+        return res.writeHead(401).end();
+      }
     }
     if (access && path !== '/healthz') {
       res.setHeader('Cache-Control', 'no-store');
@@ -144,9 +169,10 @@ const server = createServer(async (req, res) => {
       return;
     }
     const authPage = access && ['/login.html', '/admin.html'].includes(path);
+    const cloudLobby = cloud && path === '/cloud-lobby.html';
     const publicPaths = /^(?:\/(?:index|models|product)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
-    if (!files.test(route) || !authPage && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
+    if (!files.test(route) || !authPage && !cloudLobby && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404).end();
       return;
     }
@@ -160,19 +186,19 @@ const server = createServer(async (req, res) => {
       res.writeHead(404).end();
       return;
     }
-    if (((access || onlineRooms) && ['/index.html', '/models.html'].includes(route)) ||
+    if (((access || onlineRooms || cloud) && ['/index.html', '/models.html'].includes(route)) ||
         (deviceLicenses && (authPage || route === '/product.html'))) {
-      const html = (await readFile(file, 'utf8')).replace('<body>', onlineRooms ? '<body data-online-rooms>' : deviceLicenses ? '<body data-managed data-device-licenses>' : '<body data-managed>');
+      const html = (await readFile(file, 'utf8')).replace('<body>', cloud ? '<body data-cloud-accounts' + (cloud.canPlayRooms(req) ? ' data-online-rooms' : '') + '>' : onlineRooms ? '<body data-online-rooms>' : deviceLicenses ? '<body data-managed data-device-licenses>' : '<body data-managed>');
       res.writeHead(200, { 'Content-Type': types['.html'], 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? undefined : html);
     }
     res.writeHead(200, { 'Content-Type': types[extname(file)], 'Content-Length': info.size,
-      'Cache-Control': access ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': access || cloud ? 'no-store' : 'no-cache', 'X-Content-Type-Options': 'nosniff',
       ...(authPage ? { 'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'" } : {}) });
     if (req.method === 'HEAD') res.end();
     else createReadStream(file).on('error', () => res.destroy()).pipe(res);
   } catch {
-    if (!res.headersSent && req.url?.startsWith('/api/') && access) {
+    if (!res.headersSent && req.url?.startsWith('/api/') && (access || cloud)) {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify({ error: '無法處理資料，請檢查輸入或聯絡管理員。' }));
     }
@@ -256,7 +282,8 @@ server.on('upgrade', (req, socket, head) => {
   const accessToken = access?.token(req);
   if (req.url !== '/room' || (!sameOrigin && !allowedOrigins.has(origin)) ||
       onlineRooms && (req.headers.host !== publicOrigin.host || !origin || origin !== publicOrigin.origin && !allowedOrigins.has(origin)) ||
-      access && (!sameOrigin || publicOrigin && req.headers.host !== publicOrigin.host || !access.valid(accessToken))) {
+      access && (!sameOrigin || publicOrigin && req.headers.host !== publicOrigin.host || !access.valid(accessToken)) ||
+      cloud && (req.headers.host !== publicOrigin.host || origin !== publicOrigin.origin)) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     socket.end();
     return;
@@ -266,7 +293,14 @@ server.on('upgrade', (req, socket, head) => {
     socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 15\r\nConnection: close\r\n\r\n');
     return;
   }
+  const cloudClaim = cloud?.claimRoom(req);
+  if (cloud && !cloudClaim) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  if (cloudClaim) socket.once('close', () => cloud.releaseRoom(cloudClaim));
   sockets.handleUpgrade(req, socket, head, ws => {
+    ws.cloudClaim = cloudClaim;
     ws.localAddress = req.socket.localAddress;
     ws.accessToken = accessToken;
     sockets.emit('connection', ws);
@@ -276,6 +310,8 @@ server.on('upgrade', (req, socket, head) => {
 function addPlayer(socket, room, token, initialSeat = {}) {
   let restored = token && [...room.members.values()].find(member => member.token === token);
   const organizer = room.record?.organizer;
+  if (cloud && restored && restored.accountId !== socket.cloudClaim.accountId) return error(socket, '無權使用此席位。', 'seat-forbidden');
+  if (cloud && !token) restored = [...room.members.values()].find(member => member.accountId === socket.cloudClaim.accountId);
   if (!restored && organizer && typeof token === 'string' && organizerKey(token) === organizer.key) {
     restored = { id: organizer.id, token, team: null, role: null, ready: false };
   }
@@ -285,7 +321,8 @@ function addPlayer(socket, room, token, initialSeat = {}) {
     return error(socket, '此房間人數已滿。請等空位或請房主另開房間。', 'room-full');
   }
   const id = restored?.id ?? 'P-' + code(3);
-  const member = restored ?? { id, token: code(16), team: null, role: null, ready: false, ...initialSeat };
+  const member = restored ?? { id, token: code(16), team: null, role: null, ready: false, ...initialSeat,
+    ...(cloud ? { accountId: socket.cloudClaim.accountId } : {}) };
   const oldSocket = member.socket;
   member.socket = socket;
   member.away = null;
@@ -335,9 +372,9 @@ function handle(socket, msg) {
       counts.roomsRejected++;
       return error(socket, '房間數量已滿，請稍後重試。', 'room-capacity');
     }
-    if (onlineRooms && msg.tournament) return error(socket, '公開房間只支援一般對戰；賽事請使用原有主辦端。');
+    if ((onlineRooms || cloud) && msg.tournament) return error(socket, '公開房間只支援一般對戰；賽事請使用原有主辦端。');
     let roomCode;
-    do roomCode = code(onlineRooms ? 8 : 2); while (rooms.has(roomCode) || tournaments.get(roomCode));
+    do roomCode = code((onlineRooms || cloud) ? 8 : 2); while (rooms.has(roomCode) || tournaments.get(roomCode));
     if (msg.tournament) {
       let event;
       try { event = createTournament(msg.tournament); } catch (problem) { return error(socket, problem.message); }
@@ -350,16 +387,16 @@ function handle(socket, msg) {
       rooms.set(room.code, room);
       return addPlayer(socket, room, token);
     }
-    const competitive = msg.competitive === true;
+    const competitive = cloud ? socket.cloudClaim.brand === 'league' : msg.competitive === true;
     const room = { code: roomCode, size: !competitive && msg.size === 5 ? 5 : 3, competitive, fillAI: true,
-      members: new Map(), created: Date.now() };
+      members: new Map(), created: Date.now(), ...(cloud ? { brand: socket.cloudClaim.brand } : {}) };
     rooms.set(room.code, room);
     return addPlayer(socket, room, undefined, competitive ? { team: 0, role: 'striker' } : undefined);
   }
   if (msg.type === 'join' && !socket.room) {
     const roomCode = String(msg.room).toUpperCase();
     let room = rooms.get(roomCode);
-    const record = onlineRooms ? undefined : tournaments.get(roomCode);
+    const record = onlineRooms || cloud ? undefined : tournaments.get(roomCode);
     if (!room && record) {
       if (rooms.size >= maxRooms) {
         counts.roomsRejected++;
@@ -368,7 +405,7 @@ function handle(socket, msg) {
       room = makeTournamentRoom(record);
       rooms.set(room.code, room);
     }
-    if (!room) return error(socket, '找不到房間。請核對房間代碼及開房裝置的網址。', 'room-missing');
+    if (!room || cloud && room.brand !== socket.cloudClaim.brand) return error(socket, '找不到房間。請核對房間代碼及開房裝置的網址。', 'room-missing');
     if (msg.intent === 'play' && !msg.token && !roomListing(room).canPlay) {
       return error(socket, '這間房目前沒有可選席位，可選擇觀戰。', 'seats-unavailable');
     }
@@ -499,7 +536,7 @@ sockets.on('connection', socket => {
   socket.joinedBy = Date.now() + 20000;
   socket.on('pong', () => { socket.alive = true; });
   socket.on('message', raw => {
-    if (access && !access.valid(socket.accessToken)) return socket.close(4003, 'access expired');
+    if (access && !access.valid(socket.accessToken) || cloud && !cloud.validRoom(socket.cloudClaim)) return socket.close(4003, 'access expired');
     if (Date.now() - windowTime > 1000) { windowTime = Date.now(); budget = 0; }
     if (++budget > 85) return;
     try {
@@ -509,12 +546,14 @@ sockets.on('connection', socket => {
       error(socket, '收到了無法處理的房間資料。');
     }
   });
-  socket.on('close', () => leave(socket, false));
+  socket.on('close', () => { cloud?.releaseRoom(socket.cloudClaim); leave(socket, false); });
 });
 
-if (access) setInterval(() => {
-  access.prune();
-  for (const socket of sockets.clients) if (!access.valid(socket.accessToken)) socket.close(4003, 'access expired');
+if (access || cloud) setInterval(() => {
+  access?.prune(); cloud?.prune();
+  for (const socket of sockets.clients) if (access && !access.valid(socket.accessToken) || cloud && !cloud.validRoom(socket.cloudClaim)) {
+    leave(socket, true); socket.close(4003, 'access expired');
+  }
 }, 1000);
 
 // Protocol pings detect connections that vanished without a close frame.
