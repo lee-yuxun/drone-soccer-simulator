@@ -463,6 +463,10 @@ export function makeAudio(settings) {
         note(frequency, i * (style === 'cheer' ? .075 : .11), .22,
           style === 'electronic' ? 'sine' : 'triangle', style === 'cheer' ? .09 : .17);
       }
+    } else if (type === 'return') {
+      note(392, 0, .12, 'sine', .16); note(659, .14, .2, 'sine', .16);
+    } else if (type === 'role') {
+      note(523.25, 0, .15, 'sine', .16);
     } else if (type === 'start') {
       note(988, 0, .35, 'sine', .24);
     } else if (type === 'penalty') {
