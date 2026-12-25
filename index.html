@@ -28,6 +28,8 @@
   </nav>
   <div class="utilities">
     <button type="button" id="access-player" hidden></button>
+    <button type="button" id="league-classroom-entry" data-dialog="league-classroom-dialog" hidden>班級訓練</button>
+    <button type="button" id="creator-demo-entry" data-dialog="creator-demo-dialog" hidden>創客展示</button>
     <button type="button" data-dialog="rules-dialog">規則教學</button>
     <button type="button" id="device-button" data-dialog="device-dialog">綁定設備</button>
     <button type="button" data-dialog="settings-dialog">設定</button>
@@ -89,6 +91,7 @@
       <p id="role-p2" class="role-chip role-p2" hidden></p>
       <section id="training-strip" class="training-strip" aria-labelledby="training-title" hidden>
         <h2 id="training-title"></h2>
+        <p id="learning-run-assignment" hidden></p>
         <p id="training-help"></p>
         <p id="training-step"></p>
         <progress id="training-progress" aria-label="訓練進度" value="0"></progress>
@@ -456,6 +459,30 @@
     <details id="lan-match-settings" hidden><summary>比賽設定</summary><div id="room-options" class="form-grid"></div></details>
     <div class="button-row"><button type="button" id="lan-watch">觀戰席</button><button type="button" id="lan-ready">準備</button><button type="button" id="lan-start" class="primary">開始比賽</button><button type="button" id="lan-return" hidden>返回比賽</button><button type="button" id="lan-leave">離開房間</button></div>
   </section>
+</dialog>
+<dialog id="league-classroom-dialog" class="brand-course-dialog">
+  <div class="dialog-head"><h2>K LEAGUE｜班級訓練工作台</h2><button type="button" data-close>關閉</button></div>
+  <p>班級與學員代號只儲存在本帳號、本瀏覽器，不會同步到其他設備。這不是學校管理帳號或正式認證。</p>
+  <p>建議使用學員代號，不輸入真實姓名。請定期匯出 CSV 備份。最多儲存 3000 筆練習紀錄，不會自動覆蓋舊紀錄。</p>
+  <div class="brand-course-grid">
+    <form id="classroom-create"><label>新班級名稱 <input name="name" maxlength="24" required autocomplete="off"></label><button type="submit">新增班級</button></form>
+    <label>選擇班級 <select id="classroom-select"></select></label>
+    <form id="classroom-learner-create"><label>學員代號 <input name="tag" maxlength="24" required autocomplete="off"></label><label>隊伍（選填） <input name="team" maxlength="24" autocomplete="off"></label><button id="classroom-add-learner" type="submit">新增學員</button></form>
+    <label>下一次練習學員 <select id="classroom-learner"></select></label>
+  </div>
+  <div class="brand-course-active"><strong id="classroom-active"></strong><button id="classroom-start-next" type="button" class="primary">開始下一個未通過關卡</button><button id="classroom-export" type="button">匯出班級進度 CSV</button><button type="button" data-dialog="records-dialog">訓練成績</button></div>
+  <p id="classroom-active-hud" hidden></p><p id="classroom-status" role="status"></p>
+  <h3>個人訓練進度</h3><div id="classroom-progress" class="brand-course-table"></div>
+  <h3>隊伍訓練進度</h3><div id="classroom-teams" class="brand-course-table"></div>
+</dialog>
+<dialog id="creator-demo-dialog" class="brand-course-dialog">
+  <div class="dialog-head"><h2>三緯列印｜創客展示工作台</h2><button type="button" data-close>關閉</button></div>
+  <p>從產品展示開始，或選擇趣味練習。快速體驗可選擇 1～4 人，其餘趣味模式目前最多雙人同機。</p>
+  <div class="brand-course-grid"><button id="creator-quick" type="button" class="primary">快速體驗（1～4 人）</button><button type="button" data-demo-preset="display">場邊產品展示</button>
+    <label>趣味模式人數 <select id="creator-demo-players"><option value="1" selected>單人</option><option value="2">雙人</option></select></label>
+    <button type="button" data-demo-preset="obstacle">障礙競速（1 分鐘）</button><button type="button" data-demo-preset="crossing">交替穿門（1 分鐘）</button><button type="button" data-demo-preset="scoring">刷分體驗（1 分鐘）</button>
+    <a href="./models.html" target="_blank" rel="noopener">3D 模型展示</a>
+  </div><p>創客體驗版不含 K LEAGUE 班級訓練與正式競技教學紀錄。</p>
 </dialog>
 <dialog id="records-dialog">
   <div class="dialog-head"><h2>本機訓練成績</h2><button type="button" data-close>關閉</button></div>

@@ -5,6 +5,8 @@ import { $, button, make, store, read, download, csv, makeAudio, makeInput, huma
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
 import { aiLevel, aiLevelFromDifficulty, returnReminderTeams } from './ai-intensity.js';
+import { brandStorageKey, normalizeClassroom, selectedLearner, creatorDemoPresets } from './brand-course.js';
+import { mountBrandCourse } from './brand-course-ui.js';
 import { padButtonStates, changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
 import { metrics } from './trace.js';
@@ -19,11 +21,19 @@ import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, 
 import { quickGroupCount, quickSeat, mountQuickGroup, mountQuickSeat, openQuickGroup } from './quick-group.js';
 const groupCount = quickGroupCount();
 const groupSeat = quickSeat();
+const edition = document.body.dataset.cloudEdition;
+const accountId = document.body.dataset.cloudAccountId;
+const cloudEdition = Boolean(brandStorageKey(edition,accountId,'records'));
+const editionKey = key => cloudEdition ? brandStorageKey(edition,accountId,key) : key;
+let classroom = normalizeClassroom(edition==='league' && cloudEdition && !groupSeat ? read(editionKey('classroom'),null) : null);
+let runLearner = null;
+let brandCourse;
+const saveSessionTrace = trace => cloudEdition ? Promise.resolve() : saveTrace(trace);
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
-const course = { ...courseDefaults, ...read('teacher', {}) };
+const course = { ...courseDefaults, ...read(editionKey('teacher'), {}) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
   brushSeconds: 0, duelBrush: false, soloBrushSeconds: 60,
-  ...read('match-options', {}) };
+  ...read(editionKey('match-options'), {}) };
 options.attackLevel = aiLevel(options.attackLevel, aiLevelFromDifficulty(options.difficulty));
 options.defenseLevel = aiLevel(options.defenseLevel, aiLevelFromDifficulty(options.difficulty));
 const aiLevels = Array.from({ length: 10 }, (_, index) => [index + 1, String(index + 1)]);
@@ -38,7 +48,7 @@ for (const id of ['red-score', 'blue-score', 'red-team', 'blue-team', 'time-labe
   'collisions', 'event-toast', 'arm', 'reset', 'turtle', 'pause', 'stop', 'mode-title', 'mode-copy', 'flight-status',
   'input-status', 'field-status', 'mode-extra', 'pitch', 'roll', 'heading']) ui[id] = $(id);
 let relay, relayStatus, relayVariant = 'cross', relayPlayers = 2, relayDuration = 60;
-const relayBestKey = () => 'gate-relay-best-' + relayPlayers + '-' + relayVariant + '-' + relayDuration;
+const relayBestKey = () => editionKey('gate-relay-best-' + relayPlayers + '-' + relayVariant + '-' + relayDuration);
 let relayBest = 0;
 let view;
 try {
@@ -56,7 +66,7 @@ let localeStorage;
 try { localeStorage = globalThis.localStorage; } catch {}
 const locale = createLocale({storage:localeStorage});
 const voice = createVoiceCue(controls,{storage:localeStorage});
-let selectedLevel = Number(read('level', 1)) || 1;
+let selectedLevel = Number(read(editionKey('level'), 1)) || 1;
 selectedLevel = Math.min(levels.length, Math.max(1, selectedLevel));
 let mode = 'free';
 let local;
@@ -67,7 +77,8 @@ let toastUntil = 0;
 let seen = 0;
 let eventScope = '';
 let persisted = 0;
-let records = read('scores', []);
+let records = edition==='creator' || groupSeat ? [] : read(editionKey('scores'), []);
+if(!Array.isArray(records)) records=[];
 let previousTrace;
 let remoteSummary;
 let remoteFull;
@@ -183,7 +194,7 @@ const lan = makeLan(state => {
   else if (message.trace.goals[0]) remoteClips.set(message.trace.goals[0].goalId, message.trace);
   if (message.trace.samples.length && (message.full || remote?.phase !== 'finished')) {
     previousTrace = message.full ? message.trace : mergeRoomClips();
-    saveTrace(previousTrace).catch(() => {});
+    saveSessionTrace(previousTrace).catch(() => {});
   }
   const job = traceRequests.get(message.requestId);
   traceRequests.delete(message.requestId);
@@ -241,12 +252,17 @@ function syncTabs() {
   document.querySelector('[data-mode-entry=lan]').setAttribute('aria-pressed', String(mode === 'lan'));
 }
 function openMode(value) {
+  if (edition==='creator' && value==='training') return;
   if (replay.active) replay.stop();
   if (local?.trace?.goals.length) {
     previousTrace = local.trace;
-    saveTrace(previousTrace).catch(() => {});
+    saveSessionTrace(previousTrace).catch(() => {});
   }
   mode = value === 'relay' && relayVariant === 'brush' ? 'brush' : value;
+  runLearner = edition==='league' && mode==='training' ? selectedLearner(classroom) : null;
+  const runAssignment=$('learning-run-assignment');
+  runAssignment.hidden=!(edition==='league'&&mode==='training');
+  runAssignment.textContent=runLearner?locale.translate('本次練習學員')+' · '+runLearner.student:locale.translate('個人練習（不列入班級）');
   relayBest = Math.max(0, Number(read(relayBestKey(), 0)) || 0);
   relay = mode === 'relay' ? { ...newRelay(), duration:relayDuration, remaining:relayDuration, solo:relayPlayers===1, obstacles:relayVariant==='obstacles', survival:relayVariant==='survival'?newSurvival():null, points:[0,0], penalties:[0,0], contact:[false,false], ready:3, go:0 } : null;
   if (mode === 'lan' && remote) {
@@ -749,7 +765,7 @@ function optionMenu(label, values, selected, run, id) {
   return slot;
 }
 
-function saveOptions() { store('match-options', options); }
+function saveOptions() { store(editionKey('match-options'), options); }
 function matchOptions(target, includeSize = false) {
   const items = [];
   if (includeSize) items.push(optionMenu('隊伍大小', [[3, '3v3'], [5, '5v5']], 3,
@@ -897,8 +913,9 @@ function renderMode() {
 }
 
 function startLevel(level) {
+  if(edition==='creator')return;
   selectedLevel = level;
-  store('level', level);
+  store(editionKey('level'), level);
   input.clear();
   openMode('training');
 }
@@ -906,10 +923,15 @@ function startLevel(level) {
 function saveResult(training) {
   resultSaved = true;
   const result = training.result;
-  const tag = ($('student').value || 'PILOT').trim().replace(/^[=+@-]/, '') || 'PILOT';
-  const row = { student: tag, date: new Date().toISOString(), level: selectedLevel, ...result };
-  records = [row, ...records].slice(0, 350);
-  store('scores', records);
+  const tag = edition==='league' ? runLearner?.student || '個人練習' : ($('student').value || 'PILOT').trim().replace(/^[=+@-]/, '') || 'PILOT';
+  const row = { student: tag, date: new Date().toISOString(), level: selectedLevel, ...result, ...(runLearner??{}) };
+  const next = edition==='league' ? [row,...records] : [row,...records].slice(0,350);
+  let recordWarning=false;
+  if(edition==='league' && !groupSeat){
+    if(next.length>3000 || !store(editionKey('scores'),next)){recordWarning=true;showToast('本機訓練成績未儲存，請先匯出紀錄。',performance.now(),4500);}
+    else records=next;
+  } else if(edition!=='creator' && !groupSeat) {records=next;store(editionKey('scores'),records);}
+  brandCourse?.render();
   const pane = $('training-result');
   const hasNext = result.pass && selectedLevel < levels.length;
   const title = make('h2', result.pass ? (hasNext ? '第 ' + selectedLevel + ' 關通過' : '最終關通過') : '第 ' + selectedLevel + ' 關未通過',
@@ -921,6 +943,7 @@ function saveResult(training) {
   pane.append(title,
     make('p', (result.pass ? 'PASS' : 'RETRY') + ' · ' + result.score + ' 分 · ' + result.elapsed.toFixed(1) + ' 秒'),
     make('p', '碰撞 ' + result.collisions + ' 次 · 平均偏差 ' + result.deviation.toFixed(2) + ' m · 漏點 ' + result.missed));
+  if(recordWarning)pane.append(make('p',locale.translate('本機訓練成績未儲存，請先匯出紀錄。')));
   if (!result.pass) pane.append(make('p', result.missed ? '依亮起的提示圈逐點完成。' :
     result.collisions ? '接近球門與邊界時先減速。' : '穩住高度，再沿提示路線飛行。'));
   pane.append(actions);
@@ -961,6 +984,8 @@ function table(host, header, rows, owned = false) {
 }
 
 function openDialog(id) {
+  if(edition==='creator' && ['records-dialog','rules-dialog','league-classroom-dialog'].includes(id))return;
+  if(id==='creator-demo-dialog' && edition!=='creator' || id==='league-classroom-dialog' && edition!=='league')return;
   input.clear();
   const popup = $(id);
   if (id === 'pause-dialog' && mode !== 'lan') local.paused = true;
@@ -995,6 +1020,7 @@ function openDialog(id) {
     ...(isShared() ? secondKeyLabels.map((label, i) => ['玩家 2 · ' + label, humanKey(controls.keysP2[i])]) : []),
   ]);
   if (id === 'records-dialog') renderRecords();
+  if(id==='league-classroom-dialog')brandCourse?.render();
   if (id === 'replay-dialog') { if (mode === 'lan') lan.requestSummary(); renderGoals(); }
   if (!popup.open) popup.showModal();
 }
@@ -1071,8 +1097,9 @@ $('arm-p2').onclick = () => action('arm', 2);
 $('turtle-p2').onclick = () => action('turtle', 2);
 $('stop-p2').onclick = () => action('stop', 2);
 $('test-sound').onclick = () => { audio.enable(); audio.sound('goal'); };
-$('student').value = read('student', 'PILOT');
-$('student').onchange = () => store('student', $('student').value);
+$('student').value = cloudEdition ? '個人練習' : read('student', 'PILOT');
+$('student').closest('label').hidden=Boolean(cloudEdition);
+$('student').onchange = () => {if(!cloudEdition)store('student', $('student').value);};
 
 const boxes = [...$('checklist').querySelectorAll('input')];
 for (const box of boxes) box.onchange = () => { $('confirm-check').disabled = boxes.some(box => !box.checked); };
@@ -1083,15 +1110,15 @@ $('confirm-check').onclick = () => {
 };
 function renderRecords() {
   if (!records.length) $('record-table').replaceChildren(make('p', '目前沒有訓練成績。'));
-  else table($('record-table'), ['學員', '日期', '關卡', '時間', '碰撞', '得分', '結果'], records.map(row =>
-    [row.student, new Date(row.date).toLocaleDateString('zh-TW'), row.level, row.elapsed.toFixed(1) + ' s',
+  else table($('record-table'), [...(edition==='league'?['班級','隊伍']:[]),'學員', '日期', '關卡', '時間', '碰撞', '得分', '結果'], records.map(row =>
+    [...(edition==='league'?[row.className??'—',row.team??'—']:[]),row.student, new Date(row.date).toLocaleDateString('zh-TW'), row.level, row.elapsed.toFixed(1) + ' s',
       row.collisions, row.score, row.pass ? 'PASS' : 'RETRY']), true);
   $('export-records').disabled = !records.length;
   $('training-demo').disabled = mode !== 'training' || !local.training;
 }
 $('export-records').onclick = () => download('training-scores.csv', csv([
-  ['學員代號', '日期', '關卡', '秒', '碰撞', '偏差公尺', '得分', '結果'],
-  ...records.map(row => [row.student, row.date, row.level, row.elapsed.toFixed(2), row.collisions,
+  [...(edition==='league'?['班級','隊伍']:[]),'學員代號', '日期', '關卡', '秒', '碰撞', '偏差公尺', '得分', '結果'],
+  ...records.map(row => [...(edition==='league'?[row.className??'',row.team??'']:[]),row.student, row.date, row.level, row.elapsed.toFixed(2), row.collisions,
     row.deviation.toFixed(3), row.score, row.pass ? 'PASS' : 'RETRY']),
 ]), 'text/csv;charset=utf-8');
 $('training-demo').onclick = () => { if (local.training) replay.demonstrate(local.training, trainingPath); };
@@ -1231,7 +1258,7 @@ $('sound-settings').replaceChildren(
     value => { controls.sound = value; saveControls(); }),
 );
 const saveTeacher = () => {
-  store('teacher', course);
+  store(editionKey('teacher'), course);
   if (local?.training) Object.assign(local.training.settings, course);
 };
 $('teacher-settings').replaceChildren(
@@ -1523,7 +1550,7 @@ table($('rules-body'), [], [
 
 mountRulesLesson(level => {
   selectedLevel = level;
-  store('level', level);
+  store(editionKey('level'), level);
   $('rules-dialog').close();
   openMode('training');
 });
@@ -1533,7 +1560,14 @@ $('lan-return').onclick = () => {
   $('lan-dialog').close();
   openMode('lan');
 };
-savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
+if(!cloudEdition)savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
+brandCourse=mountBrandCourse({edition:cloudEdition && !groupCount && !groupSeat?edition:null,locale,getWorkspace:()=>classroom,
+  saveWorkspace:next=>{ if(!store(editionKey('classroom'),next))return false;classroom=next;return true; },getRecords:()=>records,startLevel,openDialog,
+  startCreatorPreset:(preset,count)=>{
+    const choice=creatorDemoPresets[preset];if(!choice||edition!=='creator')return;
+    if(choice.variant){relayVariant=choice.variant;relayPlayers=count;relayDuration=choice.seconds;}
+    openMode(choice.mode);if(choice.camera)changeCamera(choice.camera);
+  }});
 locale.mount(voice, () => {audio.enable();audio.sound('goal');});
 openMode('free');
 startAccess().then(() => { if (!groupCount && !groupSeat) lan.restore(); });
@@ -1553,7 +1587,7 @@ if (groupSeat) {
 }
 window.addEventListener('pagehide', () => {
   voice.stop();
-  if (local?.trace?.goals.length) saveTrace(local.trace).catch(() => {});
+  if (local?.trace?.goals.length) saveSessionTrace(local.trace).catch(() => {});
 });
 
 function frame(now) {
@@ -1626,7 +1660,7 @@ function frame(now) {
         persisted = local.trace.goals.length * 2 -
           (local.time > goal.t + 2.05 || local.phase === 'finished' ? 0 : 1);
         previousTrace = local.trace;
-        saveTrace(local.trace).catch(() => {});
+        saveSessionTrace(local.trace).catch(() => {});
         if ($('replay-dialog').open) renderGoals();
       }
     }
