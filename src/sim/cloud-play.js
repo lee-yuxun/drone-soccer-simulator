@@ -93,7 +93,7 @@ export async function startCloudPlay() {
   style.textContent = [
     '[data-cloud-accounts] #device-button{display:none!important}',
     !features.onlineRooms?'[data-cloud-accounts] [data-dialog="lan-dialog"],[data-cloud-accounts] #quick-room{display:none!important}':'',
-    lease.brand==='creator'?'[data-cloud-accounts] [data-mode="training"],[data-cloud-accounts] [data-dialog="records-dialog"],[data-cloud-accounts] [data-dialog="rules-dialog"],[data-cloud-accounts] #teacher-settings,[data-cloud-accounts] [data-settings="course"]{display:none!important}':''
+    lease.brand==='league'?'[data-cloud-accounts] [data-dialog="records-dialog"],[data-cloud-accounts] #teacher-settings,[data-cloud-accounts] [data-settings="course"]{display:none!important}':''
   ].join('\n');
   document.head.append(style);
   const menu=document.querySelector('.topbar nav') || document.querySelector('.topbar');

@@ -5,7 +5,7 @@ import { $, button, make, store, read, download, csv, makeAudio, makeInput, huma
 import { controlDefaults, courseDefaults, field, firstPilotKeys, profiles, ROLE_NAMES, secondPilotId, STEP, TEAM_NAMES } from './config.js';
 import { gameCreate, doAction, tickGame } from './game.js';
 import { aiLevel, aiLevelFromDifficulty, returnReminderTeams } from './ai-intensity.js';
-import { brandStorageKey, normalizeClassroom, selectedLearner, creatorDemoPresets } from './brand-course.js';
+import { brandStorageKey, normalizeClassroom, selectedLearner, creatorDemoPresets, hasClassroom } from './brand-course.js';
 import { mountBrandCourse } from './brand-course-ui.js';
 import { padButtonStates, changedArmAxes, padBindings, padCommandLabels, padInstruction, padPressEdges, padValues } from './gamepad.js';
 import { levels, stageLabel } from './training.js';
@@ -25,12 +25,12 @@ const edition = document.body.dataset.cloudEdition;
 const accountId = document.body.dataset.cloudAccountId;
 const cloudEdition = Boolean(brandStorageKey(edition,accountId,'records'));
 const editionKey = key => cloudEdition ? brandStorageKey(edition,accountId,key) : key;
-let classroom = normalizeClassroom(edition==='league' && cloudEdition && !groupSeat ? read(editionKey('classroom'),null) : null);
+let classroom = normalizeClassroom(hasClassroom(edition) && cloudEdition && !groupSeat ? read(editionKey('classroom'),null) : null);
 let runLearner = null;
 let brandCourse;
 const saveSessionTrace = trace => cloudEdition ? Promise.resolve() : saveTrace(trace);
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
-const course = { ...courseDefaults, ...read(editionKey('teacher'), {}) };
+const course = { ...courseDefaults, ...(edition==='league'?{}:read(editionKey('teacher'), {})) };
 const options = { profileId: 'course-3v3', pilotRole: 'striker', matchKind: 'solo', setSeconds: 180, breakSeconds: 120, height: 3, difficulty: 'normal',
   brushSeconds: 0, duelBrush: false, soloBrushSeconds: 60,
   ...read(editionKey('match-options'), {}) };
@@ -77,7 +77,7 @@ let toastUntil = 0;
 let seen = 0;
 let eventScope = '';
 let persisted = 0;
-let records = edition==='creator' || groupSeat ? [] : read(editionKey('scores'), []);
+let records = edition==='league' || groupSeat ? [] : read(editionKey('scores'), []);
 if(!Array.isArray(records)) records=[];
 let previousTrace;
 let remoteSummary;
@@ -252,16 +252,15 @@ function syncTabs() {
   document.querySelector('[data-mode-entry=lan]').setAttribute('aria-pressed', String(mode === 'lan'));
 }
 function openMode(value) {
-  if (edition==='creator' && value==='training') return;
   if (replay.active) replay.stop();
   if (local?.trace?.goals.length) {
     previousTrace = local.trace;
     saveSessionTrace(previousTrace).catch(() => {});
   }
   mode = value === 'relay' && relayVariant === 'brush' ? 'brush' : value;
-  runLearner = edition==='league' && mode==='training' ? selectedLearner(classroom) : null;
+  runLearner = edition==='creator' && mode==='training' ? selectedLearner(classroom) : null;
   const runAssignment=$('learning-run-assignment');
-  runAssignment.hidden=!(edition==='league'&&mode==='training');
+  runAssignment.hidden=!(edition==='creator'&&mode==='training');
   runAssignment.textContent=runLearner?locale.translate('本次練習學員')+' · '+runLearner.student:locale.translate('個人練習（不列入班級）');
   relayBest = Math.max(0, Number(read(relayBestKey(), 0)) || 0);
   relay = mode === 'relay' ? { ...newRelay(), duration:relayDuration, remaining:relayDuration, solo:relayPlayers===1, obstacles:relayVariant==='obstacles', survival:relayVariant==='survival'?newSurvival():null, points:[0,0], penalties:[0,0], contact:[false,false], ready:3, go:0 } : null;
@@ -913,7 +912,6 @@ function renderMode() {
 }
 
 function startLevel(level) {
-  if(edition==='creator')return;
   selectedLevel = level;
   store(editionKey('level'), level);
   input.clear();
@@ -923,14 +921,14 @@ function startLevel(level) {
 function saveResult(training) {
   resultSaved = true;
   const result = training.result;
-  const tag = edition==='league' ? runLearner?.student || '個人練習' : ($('student').value || 'PILOT').trim().replace(/^[=+@-]/, '') || 'PILOT';
+  const tag = edition==='creator' ? runLearner?.student || '個人練習' : ($('student').value || 'PILOT').trim().replace(/^[=+@-]/, '') || 'PILOT';
   const row = { student: tag, date: new Date().toISOString(), level: selectedLevel, ...result, ...(runLearner??{}) };
-  const next = edition==='league' ? [row,...records] : [row,...records].slice(0,350);
+  const next = edition==='creator' ? [row,...records] : [row,...records].slice(0,350);
   let recordWarning=false;
-  if(edition==='league' && !groupSeat){
+  if(hasClassroom(edition) && !groupSeat){
     if(next.length>3000 || !store(editionKey('scores'),next)){recordWarning=true;showToast('本機訓練成績未儲存，請先匯出紀錄。',performance.now(),4500);}
     else records=next;
-  } else if(edition!=='creator' && !groupSeat) {records=next;store(editionKey('scores'),records);}
+  } else if(!cloudEdition && !groupSeat) {records=next;store(editionKey('scores'),records);}
   brandCourse?.render();
   const pane = $('training-result');
   const hasNext = result.pass && selectedLevel < levels.length;
@@ -984,8 +982,8 @@ function table(host, header, rows, owned = false) {
 }
 
 function openDialog(id) {
-  if(edition==='creator' && ['records-dialog','rules-dialog','league-classroom-dialog'].includes(id))return;
-  if(id==='creator-demo-dialog' && edition!=='creator' || id==='league-classroom-dialog' && edition!=='league')return;
+  if(edition==='league' && ['records-dialog','creator-classroom-dialog'].includes(id))return;
+  if(id==='creator-demo-dialog' && edition!=='creator' || id==='creator-classroom-dialog' && edition!=='creator')return;
   input.clear();
   const popup = $(id);
   if (id === 'pause-dialog' && mode !== 'lan') local.paused = true;
@@ -1020,7 +1018,7 @@ function openDialog(id) {
     ...(isShared() ? secondKeyLabels.map((label, i) => ['玩家 2 · ' + label, humanKey(controls.keysP2[i])]) : []),
   ]);
   if (id === 'records-dialog') renderRecords();
-  if(id==='league-classroom-dialog')brandCourse?.render();
+  if(id==='creator-classroom-dialog')brandCourse?.render();
   if (id === 'replay-dialog') { if (mode === 'lan') lan.requestSummary(); renderGoals(); }
   if (!popup.open) popup.showModal();
 }
@@ -1110,15 +1108,15 @@ $('confirm-check').onclick = () => {
 };
 function renderRecords() {
   if (!records.length) $('record-table').replaceChildren(make('p', '目前沒有訓練成績。'));
-  else table($('record-table'), [...(edition==='league'?['班級','隊伍']:[]),'學員', '日期', '關卡', '時間', '碰撞', '得分', '結果'], records.map(row =>
-    [...(edition==='league'?[row.className??'—',row.team??'—']:[]),row.student, new Date(row.date).toLocaleDateString('zh-TW'), row.level, row.elapsed.toFixed(1) + ' s',
+  else table($('record-table'), [...(edition==='creator'?['班級','隊伍']:[]),'學員', '日期', '關卡', '時間', '碰撞', '得分', '結果'], records.map(row =>
+    [...(edition==='creator'?[row.className??'—',row.team??'—']:[]),row.student, new Date(row.date).toLocaleDateString('zh-TW'), row.level, row.elapsed.toFixed(1) + ' s',
       row.collisions, row.score, row.pass ? 'PASS' : 'RETRY']), true);
   $('export-records').disabled = !records.length;
   $('training-demo').disabled = mode !== 'training' || !local.training;
 }
 $('export-records').onclick = () => download('training-scores.csv', csv([
-  [...(edition==='league'?['班級','隊伍']:[]),'學員代號', '日期', '關卡', '秒', '碰撞', '偏差公尺', '得分', '結果'],
-  ...records.map(row => [...(edition==='league'?[row.className??'',row.team??'']:[]),row.student, row.date, row.level, row.elapsed.toFixed(2), row.collisions,
+  [...(edition==='creator'?['班級','隊伍']:[]),'學員代號', '日期', '關卡', '秒', '碰撞', '偏差公尺', '得分', '結果'],
+  ...records.map(row => [...(edition==='creator'?[row.className??'',row.team??'']:[]),row.student, row.date, row.level, row.elapsed.toFixed(2), row.collisions,
     row.deviation.toFixed(3), row.score, row.pass ? 'PASS' : 'RETRY']),
 ]), 'text/csv;charset=utf-8');
 $('training-demo').onclick = () => { if (local.training) replay.demonstrate(local.training, trainingPath); };

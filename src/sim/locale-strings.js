@@ -3125,5 +3125,45 @@ export const uiStrings = {
   "收到 三緯列印 房間邀請。登入已開通的對應品牌後即可進入房間。": {
     "en": "Creator room invitation received. Sign in with an activated Creator account to join.",
     "vi": "Đã nhận lời mời vào phòng sáng tạo. Đăng nhập tài khoản sáng tạo đã kích hoạt để tham gia."
+  },
+  "三緯列印｜班級訓練工作台": {
+    "en": "XYZprinting · Class training dashboard",
+    "vi": "XYZprinting · Bảng huấn luyện lớp"
+  },
+  "班級管理、學員進度與課堂練習由三緯列印版本提供。": {
+    "en": "Class management, learner progress and classroom practice are provided in the XYZprinting edition.",
+    "vi": "Quản lý lớp, tiến độ học viên và luyện tập trên lớp có trong bản XYZprinting."
+  },
+  "K 聯盟｜競技訓練版": {
+    "en": "K LEAGUE · Competitive training edition",
+    "vi": "K LEAGUE · Bản luyện thi đấu"
+  },
+  "個人技術挑戰、攻防練習與競技規則。": {
+    "en": "Individual skills, attack and defence practice, and competition rules.",
+    "vi": "Thử thách kỹ năng cá nhân, luyện tấn công phòng thủ và luật thi đấu."
+  },
+  "30 級技術挑戰與攻防練習": {
+    "en": "30-level skill challenges and attack/defence practice",
+    "vi": "30 cấp thử thách kỹ năng và luyện tấn công/phòng thủ"
+  },
+  "競技房間與規則教學；班級與學員管理由三緯列印版本提供": {
+    "en": "Competitive rooms and rules; class and learner management are in the XYZprinting edition",
+    "vi": "Phòng thi đấu và luật chơi; quản lý lớp và học viên trong bản XYZprinting"
+  },
+  "三緯列印｜創客教育版": {
+    "en": "XYZprinting · Maker education edition",
+    "vi": "XYZprinting · Bản giáo dục sáng tạo"
+  },
+  "產品展示、休閒飛行、班級訓練與創客課程。": {
+    "en": "Product demos, casual flight, classroom training and maker courses.",
+    "vi": "Trình diễn sản phẩm, bay giải trí, huấn luyện lớp và khóa sáng tạo."
+  },
+  "班級學員、隊伍、30 級本機進度與 CSV 匯出": {
+    "en": "Class learners, teams, local 30-level progress and CSV export",
+    "vi": "Học viên, đội, tiến độ 30 cấp trên máy và xuất CSV"
+  },
+  "創客展示、快速體驗、障礙與穿越、休閒好友房": {
+    "en": "Maker showcase, quick experience, obstacles, gates and casual friend rooms",
+    "vi": "Trình diễn sáng tạo, trải nghiệm nhanh, vượt chướng ngại, cổng và phòng bạn bè"
   }
 };

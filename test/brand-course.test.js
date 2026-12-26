@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {brandStorageKey,emptyClassroom,normalizeClassroom,createClass,selectClass,createLearner,selectLearner,selectedLearner,classProgress,teamProgress,creatorDemoPresets} from '../src/sim/brand-course.js';
+import {brandStorageKey,emptyClassroom,normalizeClassroom,createClass,selectClass,createLearner,selectLearner,selectedLearner,classProgress,teamProgress,creatorDemoPresets,hasClassroom} from '../src/sim/brand-course.js';
 
 test('branded account and browser seat keys cannot share old offline progress or other brand / account keys',()=>{
   const a='f'.repeat(64),b='e'.repeat(64);
@@ -54,3 +54,5 @@ test('creator demo presets route to free-flight sideline and sports obstacle, cr
   assert.deepEqual(creatorDemoPresets.crossing,{mode:'relay',variant:'cross',seconds:60});
   assert.deepEqual(creatorDemoPresets.scoring,{mode:'relay',variant:'brush',seconds:60});
 });
+
+test('classroom belongs exclusively to creator edition',()=>{assert.equal(hasClassroom('creator'),true);for(const e of ['league',undefined,null,'legacy'])assert.equal(hasClassroom(e),false);});
