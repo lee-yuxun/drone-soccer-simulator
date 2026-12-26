@@ -158,13 +158,25 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
     bucketLimited(req,'failed',20,true);
     return json(res,401,{error:message});
   };
+  function schoolOf(id) { const x=state.schools?.[id]; return x&&!x.revoked&&x.expiresAt>now()?x:null; }
+  function deviceOf(id) { const seat=state.schoolSeats?.[id];return seat&&!seat.revoked&&schoolOf(seat.ownerId)?seat:null; }
   function session(sid) {
     const s = sessions.get(sid);
-    return s && s.expires > now() ? s : null;
+    if(!s||s.expires<=now())return null;
+    if(s.device){const seat=deviceOf(s.id);if(!seat||seat.generation!==s.generation)return null;}
+    return s;
+  }
+  const seatView=s=>({seatId:s.id,name:s.name,revoked:!!s.revoked,createdAt:s.createdAt});
+  function schoolView(id){
+    const school=state.schools?.[id];
+    const seats=Object.values(state.schoolSeats??{}).filter(x=>x.ownerId===id).map(seatView);
+    return {school:school?{seatLimit:school.seatLimit,expiresAt:school.expiresAt,orderId:school.orderId,active:!!schoolOf(id)}:null,seats};
   }
   function entitlement(id, brand) {
+    if(state.schoolSeats?.[id]){const seat=deviceOf(id);return seat&&brand==='creator'?{brand,plan:'player',expiresAt:schoolOf(seat.ownerId).expiresAt}:null;}
     const paid = state.entitlements[key(id, brand)];
     if (paid && !paid.revoked && paid.expiresAt > now() && PLANS.includes(paid.plan)) return paid;
+    if(brand==='creator'&&state.schools?.[id])return null;
     const until = state.accounts[id]?.trials?.[brand];
     return !paid && until > now() ? { plan: 'trial', expiresAt: until, brand } : null;
   }
@@ -182,8 +194,8 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
     if (!s) return { account: null, entitlements: [], trialAvailable: [], play: null, googleClientId: clientId };
     const active = leases.get(s.id);
     const l = active && validLease(active.sid, active.secret);
-    return { account: { id: s.id }, googleClientId: clientId,
-      trialAvailable: BRANDS.filter(brand=>!state.entitlements[key(s.id,brand)] && state.accounts[s.id]?.trials?.[brand]===undefined),
+    return { account: { id: s.id, ...(s.device?{device:true,name:deviceOf(s.id)?.name}:{schoolOwner:!!state.schools?.[s.id]}) }, googleClientId: clientId,
+      trialAvailable: s.device?[]:BRANDS.filter(brand=>!(brand==='creator'&&state.schools?.[s.id])&&!state.entitlements[key(s.id,brand)] && state.accounts[s.id]?.trials?.[brand]===undefined),
       entitlements: BRANDS.flatMap(brand => {
         const e = entitlement(s.id, brand);
         return e ? [{ brand, plan: e.plan, expiresAt: e.expiresAt }] : [];
@@ -200,6 +212,7 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
       equals(authorization.slice(7), operatorTokens[brand]);
   }
   return {
+    currentAccountId(req) { return session(readCookie(req, COOKIE))?.id ?? null; },
     canLoad(req, requestedBrand) {
       const sid = readCookie(req, COOKIE);
       const s = session(sid);
@@ -242,10 +255,54 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
         if (!workbench) return json(res,404,{error:'營運工作台未開啟。'});
         return workbench.route(req,res,route);
       }
+      if(route==='/api/cloud/school/device/login'&&req.method==='POST'){
+        if(bucketLimited(req,'device-login',120)||bucketLimited(req,'device-failed',20,false))return json(res,429,{error:'稍後再試。'});
+        const input=await body(req),seat=typeof input.seatId==='string'&&idPattern.test(input.seatId)?deviceOf(input.seatId):null;
+        const match=typeof input.credential==='string'&&idPattern.test(input.credential)&&equals(sha(input.credential).toString('hex'),seat?.credentialHash??'0'.repeat(64));
+        if(!seat||!match){bucketLimited(req,'device-failed',20);return json(res,401,{error:'設備驗證失敗。'});}
+        if(sessions.size>=10000)return json(res,503,{error:'登入容量已滿。'});
+        if(sid)sessions.delete(sid);
+        const value=opaque();sessions.set(value,{id:seat.id,device:true,generation:seat.generation,expires:Math.min(now()+SESSION_MS,schoolOf(seat.ownerId).expiresAt)});
+        return json(res,200,describe(value),{'Set-Cookie':cookie(COOKIE,value,SESSION_MS/1000,secure)});
+      }
+      if(route==='/api/cloud/school'||route.startsWith('/api/cloud/school/seat/')){
+        const s=session(sid);
+        if(!s||s.device||!state.accounts[s.id])return json(res,403,{error:'僅學校主管理帳號可操作。'});
+        if(route==='/api/cloud/school'&&req.method==='GET')return json(res,200,schoolView(s.id));
+        const cleanup=route==='/api/cloud/school/seat/revoke'&&!!state.schools?.[s.id];
+        if(req.method!=='POST'||(!schoolOf(s.id)&&!cleanup))return json(res,403,{error:'學校授權未開通或已到期。'});
+        const input=await body(req);
+        if((!schoolOf(s.id)&&!cleanup)||!session(sid))return json(res,403,{error:'學校授權已失效。'});
+        if(route.endsWith('/create')){
+          const name=typeof input.name==='string'?input.name.trim():'';
+          if(!name||name.length>80||/[\u0000-\u001f\u007f]/.test(name))return json(res,400,{error:'須填寫設備名稱。'});
+          const rows=Object.values(state.schoolSeats??{}).filter(x=>x.ownerId===s.id&&!x.revoked);
+          if(rows.some(x=>x.name===name))return json(res,409,{error:'此設備名稱已存在，請查詢或重新發證。'});
+          if(rows.length>=schoolOf(s.id).seatLimit)return json(res,409,{error:'已達採購席位上限。'});
+          const id=opaque(),credential=opaque(),seat={id,ownerId:s.id,name,credentialHash:sha(credential).toString('hex'),createdAt:now(),generation:1,revoked:false};
+          update(next=>{next.schoolSeats??={};next.schoolSeats[id]=seat;});
+          return json(res,201,{seat:seatView(seat),credential});
+        }
+        const seat=typeof input.seatId==='string'&&idPattern.test(input.seatId)?state.schoolSeats?.[input.seatId]:null;
+        if(!seat||seat.ownerId!==s.id)return json(res,404,{error:'找不到設備。'});
+        if(input.confirmed!==true)return json(res,400,{error:'須確認操作。'});
+        if(route.endsWith('/revoke')){
+          if(!seat.revoked)update(next=>{next.schoolSeats[seat.id].revoked=true;next.schoolSeats[seat.id].generation++;});
+          return json(res,200,{seat:seatView(state.schoolSeats[seat.id])});
+        }
+        if(route.endsWith('/reissue')){
+          if(seat.revoked)return json(res,409,{error:'已撤銷的設備需重新建立。'});
+          const credential=opaque();
+          update(next=>{next.schoolSeats[seat.id].credentialHash=sha(credential).toString('hex');next.schoolSeats[seat.id].generation++;});
+          return json(res,200,{seat:seatView(state.schoolSeats[seat.id]),credential});
+        }
+        return json(res,404,{error:'找不到操作。'});
+      }
       if (req.method === 'GET' && route === '/api/cloud/session') return json(res, 200, describe(sid));
       if (req.method === 'GET' && route === '/api/cloud/orders') {
         const s=session(sid);
         if(!s)return json(res,401,{error:'請先登入。'});
+        if(s.device)return json(res,403,{error:'設備帳號沒有訂單權限。'});
         const rows=Object.values(state.commerce?.orders??{}).filter(o=>o.accountId===s.id)
           .sort((a,b)=>b.createdAt-a.createdAt||b.id.localeCompare(a.id));
         const cursor=new URL(req.url??route, origin).searchParams.get('cursor');
@@ -253,7 +310,7 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
         if(cursor&&!start)return json(res,400,{error:'查詢游標無效。'});
         const page=rows.slice(start,start+50);
         return json(res,200,{orders:page.map(o=>({brand:o.brand,orderId:o.id,plan:o.plan,amountNTD:o.amountNTD,
-          status:o.state,createdAt:o.createdAt,activatedAt:o.activatedAt??null,expiresAt:o.expiresAt??null})),
+          status:o.state,createdAt:o.createdAt,activatedAt:o.activatedAt??null,expiresAt:o.expiresAt??null,...(o.schoolSeats?{schoolSeats:o.schoolSeats}:{})})),
           nextCursor:rows.length>start+page.length?page.at(-1).id:null});
       }
       if (route === '/api/cloud/nonce' && req.method === 'POST') {
@@ -341,7 +398,7 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
         if (prior && validLease(prior.sid, prior.secret) && input.takeOver !== true)
           return json(res, 409, { error: '另一個遊玩工作階段使用中。', brand: prior.brand, expiresAt: prior.until });
         let e = entitlement(s.id, input.brand);
-        if (!e && !state.entitlements[key(s.id, input.brand)] && state.accounts[s.id].trials[input.brand] === undefined) {
+        if (!e && !s.device && !(input.brand==='creator'&&state.schools?.[s.id]) && !state.entitlements[key(s.id, input.brand)] && state.accounts[s.id].trials[input.brand] === undefined) {
           const brand = input.brand;
           update(next => { next.accounts[s.id].trials[brand] = now() + TRIAL_MS; });
           e = entitlement(s.id, brand);

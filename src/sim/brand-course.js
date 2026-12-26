@@ -85,3 +85,6 @@ export const creatorDemoPresets = Object.freeze({
   crossing: Object.freeze({mode:'relay',variant:'cross',seconds:60}),
   scoring: Object.freeze({mode:'relay',variant:'brush',seconds:60})
 });
+
+// Classroom and named training records are the creator edition only.
+export const hasClassroom = edition => edition === 'creator';

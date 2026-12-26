@@ -36,7 +36,7 @@ export async function startCloudPlay() {
       const parentData=window.parent.document.body.dataset;
       const valid=Boolean(lease && quickSeat() && window.parent.location.origin === location.origin && parentData.cloudPlayVerified === 'true' &&
         new URL(window.parent.location.href).searchParams.get('edition') === edition && /^[a-f0-9]{64}$/.test(parentData.cloudAccountId));
-      if(valid){document.body.dataset.cloudPlayVerified='true';document.body.dataset.cloudEdition=edition;document.body.dataset.cloudAccountId=parentData.cloudAccountId;}
+      if(valid){document.body.dataset.cloudPlayVerified='true';document.body.dataset.cloudEdition=edition;document.body.dataset.cloudAccountId=parentData.cloudAccountId;if(parentData.cloudDevice==='true')document.body.dataset.cloudDevice='true';}
       return valid;
     } catch { return false; }
   }
@@ -50,7 +50,7 @@ export async function startCloudPlay() {
   const exit=() => {
     if(stopped)return;stopped=true;
     delete document.body.dataset.cloudPlayVerified;
-    delete document.body.dataset.cloudAccountId;
+    delete document.body.dataset.cloudAccountId;delete document.body.dataset.cloudDevice;
     document.body.inert=true;
     sessionStorage.removeItem(CLOUD_LEASE_KEY);
     location.replace(lobby().href);
@@ -74,28 +74,31 @@ export async function startCloudPlay() {
     }).catch(()=>resolve(false));
   });
   if(!await acquire){exit();return false;}
-  let accountId;
+  let accountId,schoolDevice=false;
   try{
     await heartbeat();
     const session=await fetch('/api/cloud/session',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
     if(!session.ok)throw Error('帳號狀態失效');
-    accountId=(await session.json()).account?.id;
+    const account=(await session.json()).account;accountId=account?.id;schoolDevice=account?.device===true;
     if(typeof accountId!=='string'||!/^[a-f0-9]{64}$/.test(accountId))throw Error('帳號識別失效');
   }catch{releaseLock?.();exit();return false;}
-  document.body.dataset.cloudAccountId=accountId;
+  document.body.dataset.cloudAccountId=accountId;if(schoolDevice)document.body.dataset.cloudDevice='true';
   document.body.dataset.cloudPlayVerified='true';
   const features=lease.features || {};
   document.body.dataset.cloudEdition=lease.brand;
   const brand=document.querySelector('.topbar .brand strong');
-  if(brand)brand.textContent=lease.brand==='league'?'K LEAGUE 足球無人機':'三緯列印 足球無人機';
+  if(brand)brand.textContent=lease.brand==='league'?'K LEAGUE 競技版':'三緯列印 全功能版';
   // UI expresses edition capabilities; the server authorizes all online room events.
   const style=document.createElement('style');
   style.textContent = [
     '[data-cloud-accounts] #device-button{display:none!important}',
     !features.onlineRooms?'[data-cloud-accounts] [data-dialog="lan-dialog"],[data-cloud-accounts] #quick-room{display:none!important}':'',
-    lease.brand==='creator'?'[data-cloud-accounts] [data-mode="training"],[data-cloud-accounts] [data-dialog="records-dialog"],[data-cloud-accounts] [data-dialog="rules-dialog"],[data-cloud-accounts] #teacher-settings,[data-cloud-accounts] [data-settings="course"]{display:none!important}':''
+    (lease.brand==='league'||schoolDevice)?'[data-cloud-accounts] #teacher-settings,[data-cloud-accounts] [data-settings="course"]{display:none!important}':''
   ].join('\n');
   document.head.append(style);
+  const preview=document.querySelector('#flight-dialog a[href="./models.html"]');
+  if(preview){if(lease.brand==='creator')preview.href='./models.html?edition=creator';else preview.hidden=true;}
+
   const menu=document.querySelector('.topbar nav') || document.querySelector('.topbar');
   if(menu){
     const end=document.createElement('button');

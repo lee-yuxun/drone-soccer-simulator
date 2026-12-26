@@ -16,6 +16,7 @@ import { createTournament, recordTournamentResult } from '../src/sim/tournament.
 import { loadTournaments, organizerKey } from './tournament-store.mjs';
 import { createAccess } from './access.mjs';
 import { createCloudAccess } from './cloud-access.mjs';
+import { createLeagueStandings, pilotId } from './league-standings.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const port = Number(process.env.SIM_PORT ?? process.env.PORT ?? 8766);
@@ -72,6 +73,7 @@ const cloud = cloudAccounts ? createCloudAccess({ origin: publicOrigin.origin,
   legacyAdmin: cloudLoopbackQA && process.env.SIM_CLOUD_LEGACY_ADMIN_QA === '1',
   operatorWorkbench: cloudWorkbench, operatorConfig: process.env.SIM_CLOUD_OPERATORS_JSON, loopbackQA: cloudLoopbackQA,
   path: resolve(process.env.SIM_CLOUD_ACCOUNT_FILE ?? resolve(root, 'data/cloud-accounts.json')) }) : null;
+const league = cloud ? createLeagueStandings(resolve(process.env.SIM_LEAGUE_RESULTS_FILE ?? resolve(root,'data/league-results.json'))) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
 const files = /.(?:html|js|css|glb|mp3|md)$/;
@@ -115,13 +117,19 @@ const server = createServer(async (req, res) => {
     }
     if (cloud && path !== '/healthz') {
       res.setHeader('Cache-Control', 'no-store');
+      if (path === '/api/cloud/league/standings') {
+        if (req.method !== 'GET' || !cloud.canLoad(req,'league') || !cloud.canPlayRooms(req)) return res.writeHead(403).end();
+        res.writeHead(200, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+        return res.end(JSON.stringify({...league.standings(),myPilotId:pilotId(cloud.currentAccountId(req))}));
+      }
       if (path.startsWith('/api/cloud/')) return await cloud.route(req, res, path);
       if (path === '/') return res.writeHead(303, { Location: '/cloud-lobby.html' + url.search }).end();
-      const lobbyResource = ['/cloud-lobby.html', '/src/sim/cloud-lobby.js', '/src/sim/cloud-lobby.css', '/src/sim/locale.js', '/src/sim/locale-strings.js', '/src/sim/voice-pack.js', '/src/sim/voice-pack-data.js', '/src/sim/voices/nan-TW.mp3', '/src/sim/voices/README.md'].includes(path) ||
+      const lobbyResource = ['/cloud-lobby.html', '/src/sim/cloud-lobby.js', '/src/sim/cloud-lobby.css', '/src/sim/locale.js', '/src/sim/locale-strings.js', '/src/sim/locale-product-strings.js', '/src/sim/voice-pack.js', '/src/sim/voice-pack-data.js', '/src/sim/school-ui.js', '/src/sim/brand-course.js', '/src/sim/voices/nan-TW.mp3', '/src/sim/voices/README.md'].includes(path) ||
         cloudWorkbench && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path);
       if (!cloudWorkbench && ['/cloud-operator.html', '/src/sim/cloud-operator.js'].includes(path)) return res.writeHead(404).end();
       const entry = ['/index.html', '/models.html'].includes(path);
       const edition = url.searchParams.get('edition');
+      if (path === '/models.html' && edition !== 'creator') return res.writeHead(303, {Location:'/cloud-lobby.html'}).end();
       if (!lobbyResource && (entry && !['league','creator'].includes(edition) || !cloud.canLoad(req, entry ? edition : undefined))) {
         if (entry) return res.writeHead(303, { Location: '/cloud-lobby.html' + url.search }).end();
         return res.writeHead(401).end();
@@ -275,7 +283,7 @@ function roomListing(room) {
 const lobby = room => {
   const packet = { type: 'lobby', room: room.code, size: room.size, competitive: room.competitive, hostId: room.hostId,
     fillAI: room.fillAI === true && !room.brushSeconds,
-    ...(room.brand ? { roundSeconds: room.roundSeconds, selectableFormat: true, requiresFullRoster: room.fillAI === false } : {}),
+    ...(room.brand ? { roundSeconds: room.roundSeconds, ranked: room.ranked === true, rankStatus: room.rankedMatch?.status ?? null, selectableFormat: true, requiresFullRoster: room.fillAI === false } : {}),
     brushSeconds: room.brushSeconds ?? 0,
     brushPilotId: room.game?.soloBrush ? room.game.pilotId : null,
     running: Boolean(room.game && room.game.phase !== 'finished'), hasMatch: Boolean(room.game),
@@ -332,6 +340,7 @@ function addPlayer(socket, room, token, initialSeat = {}) {
   const member = restored ?? { id, token: code(16), team: null, role: null, ready: false, ...initialSeat,
     ...(cloud ? { accountId: socket.cloudClaim.accountId } : {}) };
   const oldSocket = member.socket;
+  if (oldSocket && oldSocket !== socket && room.rankedMatch?.status === 'pending' && room.game?.phase !== 'finished' && room.rankedMatch.ids.includes(member.id)) room.rankedMatch.status = 'void-disconnect';
   member.socket = socket;
   member.away = null;
   oldSocket?.close(4001, 'reconnected');
@@ -347,6 +356,7 @@ function addPlayer(socket, room, token, initialSeat = {}) {
 function leave(socket, deliberate) {
   const { room, player } = socket;
   if (!room || player.socket !== socket) return;
+  if (room.rankedMatch && room.game?.phase !== 'finished' && room.rankedMatch.ids.includes(player.id)) room.rankedMatch.status = 'void-disconnect';
   socket.room = undefined;
   socket.player = undefined;
   player.input = neutral();
@@ -359,7 +369,7 @@ function leave(socket, deliberate) {
     if (drone && room.game.soloBrush) drone.armed = false;
     else if (drone) { drone.ai = true; drone.active = true; }
   }
-  if (deliberate && !room.record && room.members.size === 0) { rooms.delete(room.code); return; }
+  if (deliberate && !room.record && room.members.size === 0 && !(room.rankedMatch?.status === 'pending' && room.game?.phase === 'finished')) { rooms.delete(room.code); return; }
   if (!room.record && room.hostId === player.id) {
     room.hostId = [...room.members.values()].find(member => member.socket)?.id ?? null;
   }
@@ -402,13 +412,15 @@ function handle(socket, msg) {
       return error(socket, '請選擇 3 對 3 或 5 對 5，以及每局 1、2 或 3 分鐘。', 'invalid-format');
     }
     const size = (cloud || !competitive) && msg.size === 5 ? 5 : 3;
+    const ranked = msg.ranked === true;
+    if (ranked && (!cloud || !socket.cloudClaim.features.competitiveRooms || msg.fillAI !== false)) return error(socket,'排名賽僅限 K LEAGUE 玩家、全真人席位。','rank-ineligible');
     const fillAI = cloud ? msg.fillAI !== false : true;
     if (cloud && !fillAI && Math.min(maxRoomMembers, maxSockets) < size * 2) {
       return error(socket, '目前伺服器人數上限不足。請啟用 AI 補位或選擇較小的賽制。', 'room-capacity');
     }
     const room = { code: roomCode, size, competitive, fillAI,
       members: new Map(), created: Date.now(), ...(cloud ? {
-        brand: socket.cloudClaim.brand, roundSeconds: msg.roundSeconds ?? 180,
+        brand: socket.cloudClaim.brand, roundSeconds: msg.roundSeconds ?? 180, ranked,
       } : {}) };
     rooms.set(room.code, room);
     return addPlayer(socket, room, undefined, (competitive || cloud) ? { team: 0, role: 'striker' } : undefined);
@@ -507,6 +519,7 @@ function handle(socket, msg) {
       break;
     case 'fill-ai':
       if (player.id === room.hostId && (room.competitive || room.brand) && !room.record && !running && !room.brushSeconds && typeof msg.enabled === 'boolean') {
+        if (room.ranked && msg.enabled) return error(socket,'排名賽不允許 AI 補位。','rank-ineligible');
         if (room.brand && !msg.enabled && Math.min(maxRoomMembers, maxSockets) < room.size * 2)
           return error(socket, '目前伺服器人數上限不足，必須使用 AI 補位。', 'room-capacity');
         if (room.brand && room.fillAI !== msg.enabled)
@@ -516,7 +529,7 @@ function handle(socket, msg) {
       }
       break;
     case 'start': {
-      if (player.id !== room.hostId || running || room.currentFixture || (room.record && room.nextFixture === null)) return;
+      if (player.id !== room.hostId || running || room.rankedMatch?.status === 'pending' || room.currentFixture || (room.record && room.nextFixture === null)) return;
       const brushSeconds = room.brushSeconds ?? 0;
       const roster = brushSeconds ? [player] : [...room.members.values()].filter(member => member.socket && member.team != null);
       if (!brushSeconds && (room.competitive || room.brand) && !room.fillAI && roster.length !== room.size * 2) {
@@ -527,6 +540,18 @@ function handle(socket, msg) {
         counts.matchesRejected++;
         return error(socket, '同時開賽已達上限。可留在房間，等其他比賽結束再開始。', 'match-capacity');
       }
+      let rankedMatch = null;
+      if (room.ranked) {
+        if (room.fillAI || room.brand !== 'league' || roster.length !== room.size * 2 ||
+            roster.some(member=>!member.socket?.cloudClaim?.features.competitiveRooms || !cloud.validRoom(member.socket.cloudClaim)))
+          return error(socket,'排名賽須由所有仍有使用權限的真人飛手完成。','rank-ineligible');
+        const teams = [0,1].map(team=>roster.filter(m=>m.team===team).map(m=>pilotId(m.accountId)).sort());
+        if (new Set(teams.flat()).size !== room.size*2 || teams.some(t=>t.length!==room.size))
+          return error(socket,'排名席位不完整。','rank-ineligible');
+        const reject = league.eligibility(teams,Date.now());
+        if (reject) return error(socket,'同一組隊伍每日僅計一次，每位玩家每日最多三場排名賽。',reject);
+        rankedMatch = {teams, ids:roster.map(m=>m.id), status:'pending'};
+      }
       const profileId = !room.brand && room.size === 3 && Object.hasOwn(profiles, msg.profileId) && msg.profileId === 'fai-f9ab-2026' ?
         msg.profileId : 'course-' + room.size + 'v' + room.size;
       const setSeconds = room.brand ? room.roundSeconds : [120, 180, 240, 300].includes(msg.setSeconds) ? msg.setSeconds : 180;
@@ -536,6 +561,7 @@ function handle(socket, msg) {
         settings: { height: !room.brand && msg.height === 4 ? 4 : 3, setSeconds, breakSeconds, brushSeconds },
         roster: roster.map(publicSeat), difficulty: room.brand ? 'normal' : msg.difficulty,
         teamNames: tournamentFixture?.teams.map(index => room.record.event.teams[index]) });
+      room.rankedMatch = rankedMatch;
       if (room.record) room.currentFixture = room.nextFixture;
       lobby(room);
       break;
@@ -648,9 +674,11 @@ setInterval(() => {
   const wallTime = Date.now();
   const steps = Math.floor(accumulator / STEP);
   accumulator -= steps * STEP;
-  if (steps) for (const { game, members } of rooms.values()) {
+  if (steps) for (const room of rooms.values()) {
+    const {game,members} = room;
     if (!game || game.phase === 'finished') continue;
     const inputs = {};
+    if (room.rankedMatch?.status === 'pending' && room.rankedMatch.ids.some(id=>{const member=members.get(id); return !member?.socket || !cloud.validRoom(member.socket.cloudClaim);})) room.rankedMatch.status = 'void-disconnect';
     for (const drone of game.drones) {
       const member = members.get(drone.id);
       drone.ai = !game.soloBrush && (!member || (!member.socket && wallTime - member.away > 750));
@@ -665,7 +693,20 @@ setInterval(() => {
   lastBroadcast = now - elapsed % snapshotInterval;
   for (const [id, room] of rooms) {
     let changed = settleTournament(room, wallTime);
-    const awaitingSave = room.currentFixture && room.game?.phase === 'finished';
+    if (room.rankedMatch?.status === 'pending' && room.game?.phase === 'finished') {
+      const rank=room.rankedMatch;
+      if (!rank.finishedAt) {
+        rank.finishedAt=wallTime;
+        rank.eligibleAtFinish = !rank.ids.some(id=>{const member=room.members.get(id);return !member?.socket || !cloud.validRoom(member.socket.cloudClaim);});
+      }
+      if (!rank.eligibleAtFinish) rank.status='void-disconnect';
+      else if (wallTime >= (rank.retryAt??0)) {
+        try {rank.status=league.record({game:room.game,teams:rank.teams,finishedAt:rank.finishedAt});if(rank.status==='duplicate')rank.status='recorded';}
+        catch(problem){rank.retryAt=wallTime+2000;console.error('League result:',problem.message);}
+      }
+      if(rank.status!=='pending')changed=true;
+    }
+    const awaitingSave = (room.currentFixture || room.rankedMatch?.status === 'pending') && room.game?.phase === 'finished';
     if (!awaitingSave && ![...room.members.values()].some(member => member.socket) &&
       wallTime - Math.max(room.created, ...[...room.members.values()].map(member => member.away ?? 0)) > 150000) {
       rooms.delete(id);

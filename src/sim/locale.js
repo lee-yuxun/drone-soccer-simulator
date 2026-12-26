@@ -1,4 +1,6 @@
-import { uiStrings } from './locale-strings.js';
+import { uiStrings as baseStrings } from './locale-strings.js';
+import { productStrings } from './locale-product-strings.js';
+export const uiStrings = Object.freeze({...baseStrings,...productStrings});
 import { createVoiceSpritePlayer } from './voice-pack.js';
 
 export const uiLanguages = Object.freeze({'zh-Hant':'繁體中文', en:'English', vi:'Tiếng Việt'});
@@ -50,6 +52,13 @@ export function translateText(value, lang = 'zh-Hant') {
       [/^每局 (\d+) 分鐘$/,m=>lang==='en'?m[1]+' min per set':m[1]+' phút mỗi hiệp'],
       [/^目前顯示 (\d+) 筆訂單。$/,m=>lang==='en'?'Showing '+m[1]+' orders.':'Đang hiển thị '+m[1]+' đơn hàng.'],
       [/^請選取並複製訂單編號：(.+)$/,m=>(lang==='en'?'Select and copy the order number: ':'Chọn và sao chép mã đơn: ')+m[1]],
+      [/^我的飛手識別碼：(.+)$/,m=>(lang==='en'?'My pilot ID: ':'Mã phi công của tôi: ')+m[1]],
+      [/^(個人|隊伍)冠軍：(.+)$/,m=>(lang==='en'?(m[1]==='個人'?'Individual champions: ':'Team champions: '):(m[1]==='個人'?'Vô địch cá nhân: ':'Vô địch đội: '))+m[2]],
+      [/^(\d+) 場已計分比賽$/,m=>m[1]+(lang==='en'?' ranked matches counted':' trận xếp hạng đã tính điểm')],
+      [/^(.+)（我的）$/,m=>m[1]+(lang==='en'?' (mine)':' (của tôi)')],
+      [/^學校設備：(.+)$/,m=>(lang==='en'?'School device: ':'Thiết bị trường: ')+m[1]],
+      [/^已配置 (\d+)[／/](\d+) 席$/,m=>lang==='en'?m[1]+'/'+m[2]+' seats issued':'Đã cấp '+m[1]+'/'+m[2]+' chỗ'],
+      [/^可發放 (\d+) 席$/,m=>lang==='en'?m[1]+' seats available':'Còn '+m[1]+' chỗ'],
       [/^到期 (.+)$/,m=>(lang==='en'?'Expires ':'Hết hạn ')+m[1]],
       [/^(\d+) 分鐘$/,m=>m[1]+(lang==='en'?' min':' phút')],
       [/^(\d+) 秒$/,m=>m[1]+(lang==='en'?' sec':' giây')],

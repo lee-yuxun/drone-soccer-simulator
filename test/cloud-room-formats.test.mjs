@@ -52,7 +52,7 @@ test('same-brand 5v5 / 3v3 authenticated WSS, capacity and format locks', { time
     const env={...process.env,NODE_ENV:'test',SIM_CLOUD_ACCOUNTS:'1',SIM_CLOUD_LOOPBACK_QA:'1',
       SIM_PUBLIC_ORIGIN:origin,SIM_GOOGLE_CLIENT_ID:clientId,SIM_HOST:'127.0.0.1',SIM_PORT:String(port),
       SIM_CLOUD_OPERATOR_WORKBENCH:'1',SIM_CLOUD_OPERATORS_JSON:JSON.stringify(Object.keys(tokens).map(brand=>({brand,id:brand+'-format-qa',secret:tokens[brand]}))),
-      SIM_CLOUD_ACCOUNT_FILE:join(dir,'accounts.json'),SIM_TOURNAMENT_FILE:join(dir,'tournaments.json'),
+      SIM_LEAGUE_RESULTS_FILE:join(dir,'league-results.json'),SIM_CLOUD_ACCOUNT_FILE:join(dir,'accounts.json'),SIM_TOURNAMENT_FILE:join(dir,'tournaments.json'),
       SIM_METRICS_INTERVAL_SECONDS:'0',SIM_MAX_ROOM_MEMBERS:'12',SIM_MAX_CONNECTIONS:'24',SIM_MAX_ACTIVE_MATCHES:'3'};
     for(const name of ['SIM_ADMIN_TOKEN','SIM_DEVICE_LICENSES','SIM_ONLINE_ROOMS','SIM_ALLOWED_ORIGINS'])delete env[name];
     child=spawn(process.execPath,['--import','data:text/javascript;base64,'+Buffer.from(override).toString('base64'),'scripts/server.mjs'],{env,stdio:['ignore','pipe','pipe']});
@@ -92,7 +92,7 @@ test('same-brand 5v5 / 3v3 authenticated WSS, capacity and format locks', { time
       assert.equal((await http('/api/cloud/operator/order/activate',{orderId,confirmed:true},opCookie)).status,200);
       const started=await http('/api/cloud/play/start',{brand},cookie);
       assert.equal(started.status,200);
-      return {cookie,lease:started.body.lease};
+      return {cookie,lease:started.body.lease,accountId};
     }
     async function connect(a){
       const ws=new WebSocket(origin.replace('https:','wss:')+'/room',['sim-play.'+a.lease],{origin,rejectUnauthorized:false,headers:{cookie:a.cookie}});
@@ -107,14 +107,22 @@ test('same-brand 5v5 / 3v3 authenticated WSS, capacity and format locks', { time
       });
     }
     function send(ws,packet,type,predicate){const reply=listen(ws,type,predicate);ws.send(JSON.stringify(packet));return reply;}
-    const host=await connect(await account('league-0','league'));
+    const leagueAccount=await account('league-0','league');
+    const standings=await http('/api/cloud/league/standings',undefined,leagueAccount.cookie);
+    assert.equal(standings.status,200);
+    assert.match(standings.body.myPilotId,/^P-[a-f0-9]{24}$/);
+    assert.ok(!JSON.stringify(standings.body).includes(leagueAccount.accountId));
+    assert.equal((await http('/api/cloud/league/standings')).status,403);
+    const host=await connect(leagueAccount);
+    assert.equal((await send(host,{type:'create',size:5,ranked:true,fillAI:true},'error')).code,'rank-ineligible');
     assert.equal((await send(host,{type:'create',size:4,roundSeconds:60},'error')).code,'invalid-format');
-    const created=await send(host,{type:'create',size:5,roundSeconds:60,fillAI:false,competitive:false},'joined');
+    const created=await send(host,{type:'create',size:5,roundSeconds:60,fillAI:false,competitive:false,ranked:true},'joined');
     const code=created.room;
     // Host is already seated, but cannot create a match with incomplete roster.
     assert.equal((await send(host,{type:'start'},'error')).code,'seats-unready');
     let change=await send(host,{type:'room-format',size:5,roundSeconds:120},'lobby',m=>m.roundSeconds===120);
-    assert.equal(change.competitive,true);
+    assert.equal(change.competitive,true);assert.equal(change.ranked,true);
+    assert.equal((await send(host,{type:'fill-ai',enabled:true},'error')).code,'rank-ineligible');
     assert.equal(change.size,5);assert.equal(change.requiresFullRoster,true);
     change=await send(host,{type:'room-format',size:5,roundSeconds:60},'lobby',m=>m.roundSeconds===60);
     assert.equal(change.roundSeconds,60);
@@ -133,7 +141,10 @@ test('same-brand 5v5 / 3v3 authenticated WSS, capacity and format locks', { time
     }
     const spectator=await connect(await account('league-extra','league'));
     assert.equal((await send(spectator,{type:'join',room:code,intent:'play'},'error')).code,'seats-unavailable');
-    const creator=await connect(await account('creator-host','creator'));
+    const creatorAccount=await account('creator-host','creator');
+    assert.equal((await http('/api/cloud/league/standings',undefined,creatorAccount.cookie)).status,403);
+    const creator=await connect(creatorAccount);
+    assert.equal((await send(creator,{type:'create',size:3,ranked:true,fillAI:false},'error')).code,'rank-ineligible');
     assert.equal((await send(creator,{type:'join',room:code},'error')).code,'room-missing');
     for(const {ws,id} of roster) await send(ws,{type:'ready'},'lobby',m=>m.members.some(p=>p.id===id&&p.ready));
     // Ignore forged start-packet settings. Only the lobby's authorized settings count.
@@ -148,6 +159,8 @@ test('same-brand 5v5 / 3v3 authenticated WSS, capacity and format locks', { time
     const watching=await send(spectator,{type:'join',room:code,intent:'watch'},'joined');
     assert.ok(watching.id);
     assert.match((await send(spectator,{type:'seat',team:0,role:'striker'},'error')).message,/鎖定/);
+    const voided=listen(host,'lobby',m=>m.rankStatus==='void-disconnect');roster[1].ws.close();await voided;
+    assert.equal((await http('/api/cloud/league/standings',undefined,leagueAccount.cookie)).body.periods.month.matches,0);
 
     // Creator brand can run casual 3v3. Full roster mode enforced even though noncompetitive;
     // AI setting changes reset readiness and a real match includes one pilot + five AI.

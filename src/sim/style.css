@@ -466,3 +466,5 @@ body[data-device-licenses] .product-demo-binding { display:none; }
 .brand-course-grid form{display:flex;flex-direction:column;gap:7px}.brand-course-grid label{display:flex;flex-direction:column;gap:5px}
 .brand-course-active{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;background:#172535;border-radius:9px}.brand-course-table{overflow-x:auto}
 .brand-course-table td,.brand-course-table th{white-space:nowrap}.brand-course-dialog h3{margin:18px 0 5px}.brand-course-dialog p{line-height:1.5}
+
+#league-standings-dialog .my-rank{background:rgba(0,130,100,.14);font-weight:700}#league-my-pilot{overflow-wrap:anywhere;font-size:.85rem}

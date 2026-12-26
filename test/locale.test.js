@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createVoiceCue, createLocale, pickLocalVoice, translateText, voicePhrases } from '../src/sim/locale.js';
-import { uiStrings } from '../src/sim/locale-strings.js';
+import { uiStrings } from '../src/sim/locale.js';
 
 const V = (lang,localService=true) => ({lang,localService,name:lang});
 const fakeSpeak = voices => {

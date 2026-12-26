@@ -12,6 +12,10 @@
 <section class="account"><form id="create-form"><h2>1. 建立訂單</h2>
 <label>買家會員識別碼<input name="accountId" required pattern="[a-f0-9]{64}" maxlength="64" autocomplete="off" placeholder="由買家從登入頁複製"></label>
 <label>一年會員方案<select name="plan"><option value="learning">學習版</option><option value="player">玩家版（含對戰房）</option></select></label>
+<div id="school-order-options" hidden>
+<label class="confirm"><input name="schoolPurchase" type="checkbox">學校採購（多設備席位）</label>
+<div id="school-seat-count-wrap" hidden><label>年度設備席位總數（1–100）<input name="schoolSeats" type="number" min="1" max="100" step="1" value="10" disabled inputmode="numeric"></label>
+<p>續約時此數量為新年度總席位，不是加購累計。主帳號僅管理設備，不增加遊玩席位。</p></div></div>
 <label>應收金額（新臺幣）<input name="amountNTD" type="number" step="1" min="1" max="1000000" required inputmode="numeric"></label>
 <label>備註（選填）<input name="note" maxlength="200" autocomplete="off" placeholder="避免填入身分證或完整銀行帳號"></label>
 <button type="submit">自動產生訂單編號</button></form></section>
@@ -22,6 +26,7 @@
 <form id="activate-form" hidden><h3>3. 開通一年授權</h3><label class="confirm"><input type="checkbox" name="confirmed" required>我確認已收款，且要開通本訂單及會員的指定方案。</label><button type="submit">確認開通</button></form>
 <form id="cancel-form" hidden><h3>取消未收款訂單</h3><label>原因<input name="reason" required maxlength="200"></label><label class="confirm"><input type="checkbox" name="confirmed" required>確認尚未收款，取消後保留紀錄。</label><button type="submit" class="secondary">取消訂單</button></form>
 <form id="revoke-form" hidden><h3>撤銷此品牌現有授權</h3><label>原因<input name="reason" required maxlength="200"></label><label class="confirm"><input type="checkbox" name="confirmed" required>確認撤銷該會員當前品牌權益，不包含退款。</label><button type="submit" class="secondary">確認撤銷</button></form>
+<form id="school-revoke-form" hidden><h3>撤銷學校多設備授權</h3><label>原因<input name="reason" required maxlength="200"></label><label class="confirm"><input type="checkbox" name="confirmed" required>確認撤銷學校方案與全部設備帳號，不包含退款。</label><button type="submit" class="secondary">確認撤銷學校授權</button></form>
 <h3>操作歷程</h3><ul id="history" class="order-list"></ul></div></section></section>
 <section class="help"><h2>管理限制</h2><p>不代替銀行收款或退款，不讀 NAS；正式站須核准 HTTPS 專用入口及命名營運帳號。付款由人員親自核對，開通後買家重新整理帳號即可看到授權。登入憑證不寫入瀏覽器儲存。</p></section></main>
 <style>[hidden]{display:none!important}form{width:100%;display:grid;gap:12px}form label:not(.confirm){display:grid;gap:6px;font-weight:650}form input:not([type=checkbox]),form select{font:inherit;width:100%;padding:10px;border:1px solid #c9d7d4;border-radius:9px;background:white}.confirm{font-size:14px}.wide{width:100%}.inline{display:flex;align-items:end;gap:10px}.inline label{flex:1}.order-list{padding:0;list-style:none;display:grid;gap:8px}.order-list li{border:1px solid #dce8e6;border-radius:10px;padding:9px;overflow-wrap:anywhere}.order-list button{width:100%;text-align:left}#detail dl{display:grid;grid-template-columns:max-content 1fr;gap:8px}#detail dd{margin:0;overflow-wrap:anywhere}#detail form{padding:12px 0;border-top:1px solid #dce8e6}.secondary{background:#e7eeed;color:#1f3430}#operator-status{min-height:1.4em;color:#164c47}</style></body></html>

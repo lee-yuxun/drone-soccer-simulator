@@ -16,6 +16,7 @@ services:
       SIM_PUBLIC_ORIGIN: "https://${SIM_HOSTNAME:?choose a dedicated HTTPS hostname}"
       SIM_GOOGLE_CLIENT_ID: "${SIM_GOOGLE_CLIENT_ID:?configure the exact host in Google Identity}"
       SIM_CLOUD_ACCOUNT_FILE: /app/data/cloud-accounts.json
+      SIM_LEAGUE_RESULTS_FILE: /app/data/league-results.json
       SIM_TOURNAMENT_FILE: /app/data/tournaments.json
       SIM_COMPRESS_STATE: "1"
       SIM_MAX_ROOMS: "10"

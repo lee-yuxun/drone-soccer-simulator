@@ -16,19 +16,46 @@
 <div><h2 id="account-heading">登入會員</h2><p id="account-status" role="status" aria-live="polite">正在確認登入狀態…</p></div>
 <div id="google-signin"></div><div id="account-reference" hidden><label for="account-id">會員識別碼（供訂單核對）</label><input id="account-id" readonly><button id="copy-account" type="button">複製會員編號</button></div><button id="logout" type="button" hidden>登出</button>
 </section>
+<details id="school-device-login" class="account school-login">
+<summary>學校設備帳號登入</summary>
+<p>學校設備使用獨立的席位帳號與登入憑證，不必使用學生的私人 Google 帳號。請向校方管理者取得資料。</p>
+<form id="school-device-form" class="school-form">
+<label>設備帳號 / 席位 ID <input name="seatId" required pattern="[a-f0-9]{64}" maxlength="64" autocomplete="username" spellcheck="false"></label>
+<label>設備登入憑證 <input name="credential" type="password" required pattern="[a-f0-9]{64}" maxlength="64" autocomplete="current-password"></label>
+<button type="submit">登入設備</button></form>
+</details>
 <p id="invite-notice" class="account" hidden role="status"></p>
 <div class="brands">
 <article class="brand league" data-edition="league">
-<div class="badge">K LEAGUE</div><h2>K 聯盟｜競技教學版</h2><p>課堂訓練、正式規則、隊伍與競技。</p>
-<ul><li>30 級飛行訓練、班級與學員本機進度</li><li>競技房間與規則教學；跨設備進度及排行榜尚未提供</li></ul>
+<div class="badge">K LEAGUE</div><h2>K LEAGUE｜競技版</h2><p>專業飛行、攻防訓練與競技聯賽。</p>
+<ul><li>30 級技術挑戰與攻防練習</li><li>個人及隊伍積分、月冠軍、季冠軍與年度總冠軍</li></ul>
 <p class="entitlement" aria-live="polite">尚未確認權限</p><button type="button" data-play="league" disabled>開始練習</button>
 </article>
 <article class="brand creator" data-edition="creator">
-<div class="badge">3D PRINTING · CREATOR</div><h2>三緯列印｜創客體驗版</h2><p>產品展示、休閒飛行與創客課程。</p>
-<ul><li>創客展示工作台、快速體驗、障礙與穿越</li><li>休閒好友房、同機多人與本機遙控器設定</li></ul>
+<div class="badge">3D PRINTING · CREATOR</div><h2>三緯列印｜全功能版</h2><p>教育創客、飛行訓練、產品展示及趣味體驗。</p>
+<ul><li>班級學員、隊伍、30 級本機進度與 CSV 匯出</li><li>1～4 人體驗、障礙賽、穿越、3D 展示與休閒好友房</li></ul>
 <p class="entitlement" aria-live="polite">尚未確認權限</p><button type="button" data-play="creator" disabled>開始體驗</button>
 </article>
 </div>
+<section class="account school-owner" id="school-owner" hidden aria-labelledby="school-owner-heading">
+<div><h2 id="school-owner-heading">學校採購｜多設備授權</h2><p>三緯列印全功能版，校方只需建立一張年度多席訂單，人工確認收款後由主管理帳號發放設備帳號。</p></div>
+<button id="school-refresh" type="button">重新整理學校席位</button>
+<p id="school-summary" role="status" aria-live="polite"></p>
+<form id="school-seat-create" class="school-form" hidden><label>設備名稱（例如教室01）<input name="name" required maxlength="80" autocomplete="off"></label><button type="submit">建立設備帳號</button></form>
+<div id="school-seats"></div>
+<div id="school-classroom" class="school-classroom" hidden>
+<h3>校方班級名單（本機）</h3>
+<p>教師不占用遊玩席位即可建立本機班級名單。請使用學員代號；各設備的訓練紀錄目前不會自動同步到這裡。</p>
+<form id="school-class-create" class="school-form"><label>新班級名稱<input name="className" required maxlength="24" autocomplete="off"></label><button type="submit">新增班級</button></form>
+<label>選擇班級<select id="school-class-select"></select></label>
+<form id="school-learner-create" class="school-form"><label>學員代號<input name="tag" required maxlength="24" autocomplete="off"></label><label>隊伍（選填）<input name="team" maxlength="24" autocomplete="off"></label><button type="submit">新增學員</button></form>
+<div id="school-class-list"></div><p id="school-class-status" role="status"></p>
+</div>
+<p class="school-caption">每個設備帳號獨立一席，同一設備帳號同時只能有一個遊玩工作階段。校方管理帳號不會額外取得遊玩席位，設備帳號及登入憑證請私下交付。現階段班級訓練成績仍為本機紀錄，不跨設備同步。</p>
+</section>
+<dialog id="school-credential"><h2>已建立設備登入資料</h2><p>登入憑證只顯示這一次。請私下保存及交付給指定設備；遺失時可由管理者重發，舊憑證會立即失效。</p>
+<div class="school-form"><label>設備帳號 <input id="school-credential-id" readonly></label><label>設備登入憑證 <input id="school-credential-value" readonly></label></div>
+<div class="actions"><button type="button" id="school-copy-credential">複製設備登入資料</button><button type="button" id="school-close-credential">完成並清除畫面</button></div></dialog>
 <section class="account orders" id="buyer-orders" hidden aria-labelledby="buyer-orders-heading">
 <div><h2 id="buyer-orders-heading">我的訂單</h2><p>查看訂單編號、方案、應付金額和開通狀態；只顯示這個帳號的訂單。</p></div>
 <button type="button" id="refresh-orders">重新整理訂單</button>

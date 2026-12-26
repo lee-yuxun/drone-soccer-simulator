@@ -1,3 +1,4 @@
+import {mountLeagueStandings} from './league-ui.js';
 import { $, button, make, read, store } from './browser.js';
 import { readCloudLease, roomProtocol } from './cloud-play.js';
 import { ROLE_NAMES, rolesFor, TEAM_NAMES } from './config.js';
@@ -67,13 +68,18 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
   const hostedRooms = document.body.hasAttribute('data-online-rooms') || configured;
   $('lan-tournament-create').hidden = hostedRooms;
   const cloudMode = document.body.hasAttribute('data-cloud-accounts');
+  mountLeagueStandings();
+  const rankedControl = $('lan-cloud-create-ranked');
+  const canRank = cloudMode && readCloudLease()?.features?.competitiveRooms === true;
+  $('lan-rank-option').hidden = !canRank;
   const createSize = $('lan-cloud-create-size'), createTime = $('lan-cloud-create-time'), createAI = $('lan-cloud-create-ai');
   const lobbySize = $('lan-cloud-lobby-size'), lobbyTime = $('lan-cloud-lobby-time');
+  rankedControl.onchange = () => { createAI.disabled = canRank && rankedControl.checked; if(createAI.disabled)createAI.checked=false; };
   $('lan-cloud-create-format').hidden = !cloudMode;
   if (cloudMode) $('lan-create').textContent = '建立雲端房間';
   const createRoom = () => ({ type: 'create', size: cloudMode ? Number(createSize.value) : 3,
     competitive: !cloudMode || readCloudLease()?.features?.competitiveRooms === true,
-    ...(cloudMode ? { roundSeconds: Number(createTime.value), fillAI: createAI.checked } : {}) });
+    ...(cloudMode ? { roundSeconds: Number(createTime.value), fillAI: createAI.checked, ranked: canRank && rankedControl.checked } : {}) });
   quickRoom.hidden = !canQuickCreate;
   quickRoom.onclick = () => {
     if (!dialog.open) dialog.showModal();
@@ -490,9 +496,11 @@ export function makeLan(onState, onMessage, options, controls, onRole = () => {}
     $('lan-start').hidden = !host;
     $('lan-start').textContent = event ? '開始這場賽事' : '開始比賽';
     $('lan-start').disabled = !online || locked || !enoughPlayers;
+    $('lan-rank-status').hidden = !lobby.ranked;
+    if (lobby.ranked) $('lan-rank-status').textContent = {pending:'排名賽計分待確認',recorded:'排名結果已記錄','void-disconnect':'排名不計分：有飛手斷線或授權失效','same-pair-today':'排名不計分：今天已遇過相同隊伍','daily-cap':'排名不計分：每日場次已達上限',ineligible:'排名不計分：不符資格'}[lobby.rankStatus] || '排名賽 · 限全真人';
     $('lan-ai-setting').hidden = brush || !host || Boolean(event) || !lobby.competitive && !lobby.selectableFormat || oldHost;
     fillAIControl.checked = fillAI;
-    fillAIControl.disabled = !online || locked;
+    fillAIControl.disabled = !online || locked || lobby.ranked;
     const aiNotice = brush ? '房主操控唯一一台得分手，其他玩家可觀戰。' :
       oldHost ? '房主服務版本較舊。請房主更新並重新啟動服務，再建立房間使用 AI 補位。' :
       fillAI ? '開賽時由 AI 補 ' + aiSeats + ' 席。' : needsFullRoster ? lobby.selectableFormat ? '須有 ' + lobby.size * 2 + ' 名真人入席。' : '須有六名真人入席。' : '';

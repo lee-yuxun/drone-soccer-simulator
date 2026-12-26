@@ -1,9 +1,9 @@
 import { $, make, button, csv, download } from './browser.js';
-import { createClass, createLearner, selectClass, selectLearner, selectedLearner, classProgress, teamProgress } from './brand-course.js';
+import { createClass, createLearner, selectClass, selectLearner, selectedLearner, classProgress, teamProgress, hasClassroom } from './brand-course.js';
 
 export function mountBrandCourse({edition, getWorkspace, saveWorkspace, getRecords, startLevel, openDialog,
-  startCreatorPreset, locale}) {
-  if (!['league','creator'].includes(edition)) return {render(){}};
+  startCreatorPreset, locale, classroomAllowed=hasClassroom(edition)}) {
+  if (edition!=='creator') return {render(){}};
   const txt=(node,value)=>locale.setText(node,String(value));
   if (edition==='creator') {
     $('creator-demo-entry').hidden=false;
@@ -12,9 +12,9 @@ export function mountBrandCourse({edition, getWorkspace, saveWorkspace, getRecor
       const count=Number($('creator-demo-players').value)===2?2:1;
       $('creator-demo-dialog').close();startCreatorPreset(item.dataset.demoPreset,count);
     };
-    return {render(){}};
   }
-  $('league-classroom-entry').hidden=false;
+  if(!classroomAllowed)return {render(){}};
+  $('creator-classroom-entry').hidden=false;
   const classPick=$('classroom-select'), learnerPick=$('classroom-learner');
   const status=$('classroom-status');
   const report=(value)=>txt(status,value);
@@ -67,12 +67,12 @@ export function mountBrandCourse({edition, getWorkspace, saveWorkspace, getRecor
   $('classroom-start-next').onclick=()=>{
     const row=classProgress(getWorkspace(),getRecords()).find(r=>r.learnerId===getWorkspace().learnerId);
     if(!row)return;
-    $('league-classroom-dialog').close();startLevel(row.next??30);
+    $('creator-classroom-dialog').close();startLevel(row.next??30);
   };
   $('classroom-export').onclick=()=>{
     const records=classProgress(getWorkspace(),getRecords());
     const safe=v=>/^[=+@\-\t\r\n]/.test(String(v??''))?"'"+v:v;
-    download('league-classroom-progress.csv',csv([
+    download('creator-classroom-progress.csv',csv([
       ['學員代號','隊伍','通過關卡','練習次數','最高得分','下一關'],
       ...records.map(row=>[safe(row.student),safe(row.team),row.passed,row.attempts,row.best,row.next])
     ]),'text/csv;charset=utf-8');

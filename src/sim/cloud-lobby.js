@@ -1,4 +1,5 @@
 import { createLocale } from './locale.js';
+import {mountSchoolUI} from './school-ui.js';
 const $ = id => document.getElementById(id);
 let localeStorage;try{localeStorage=globalThis.localStorage;}catch{}
 const locale=createLocale({storage:localeStorage});
@@ -25,14 +26,16 @@ async function api(path, payload) {
 const eligible = (entitlements, edition) => entitlements.find(e => e.brand === edition && Number(e.expiresAt) > Date.now());
 function render() {
   const ready = Boolean(session?.account);
-  locale.setText($('account-heading'),ready ? '已登入會員' : '登入會員');
-  locale.setText($('account-status'),ready ? '請選擇已開通的版本。' : '登入後才可查看自己的使用權限。');
+  const device=session?.account?.device===true;
+  locale.setText($('account-heading'),ready ? device?'已登入學校設備':'已登入會員' : '登入會員');
+  locale.setText($('account-status'),ready ? device?'學校設備：'+(session.account.name||'設備帳號'):'請選擇已開通的版本。' : '登入後才可查看自己的使用權限。');
   $('logout').hidden = !ready;
-  $('buyer-orders').hidden = !ready;
-  $('account-reference').hidden = !ready;
+  $('buyer-orders').hidden = !ready||device;
+  $('account-reference').hidden = !ready||device;
   $('account-id').value = session?.account?.id || '';
   $('google-signin').hidden = ready;
   for (const card of document.querySelectorAll('[data-edition]')) {
+    card.hidden=device&&card.dataset.edition!=='creator';
     const e = eligible(session?.entitlements || [], card.dataset.edition);
     locale.setText(card.querySelector('.entitlement'), e ? (e.plan === 'player' ? '玩家版' : e.plan === 'trial' ? '試玩版' : '學習版') + ' · 到期 ' + new Date(e.expiresAt).toLocaleDateString('zh-TW') :
       ready ? '未開通付費方案，可申請一次 15 分鐘試玩' : '登入後查看權限');
@@ -93,7 +96,7 @@ function orderLine(label,value) {
 }
 let readingOrders=false, nextOrderCursor=null;
 async function loadOrders(cursor=null) {
-  if(!session?.account||readingOrders)return;
+  if(!session?.account||session.account.device||readingOrders)return;
   readingOrders=true;
   $('refresh-orders').disabled=true;
   try{
@@ -102,10 +105,11 @@ async function loadOrders(cursor=null) {
     const cards=orders.map(o=>{
       const card=document.createElement('article'),title=document.createElement('h3'),details=document.createElement('dl');
       card.className='order-card';title.textContent=(brands[o.brand]||'未識別品牌')+' · '+o.orderId;
-      details.append(orderLine('方案',o.plan==='player'?'玩家版':'學習版'),
+      details.append(orderLine('方案',o.schoolSeats?'學校多設備方案':o.plan==='player'?'玩家版':'學習版'),
         orderLine('應付金額',Number.isSafeInteger(o.amountNTD)&&o.amountNTD>=0?'NT$ '+o.amountNTD.toLocaleString('zh-TW'):'—'),
         orderLine('訂單狀態',states[o.status]||'待營運確認'),orderLine('建立日期',formatDate(o.createdAt)),
         orderLine('到期日',formatDate(o.expiresAt)));
+      if(Number.isInteger(o.schoolSeats))details.append(orderLine('設備席位',o.schoolSeats));
       const copy=document.createElement('button');copy.type='button';locale.setText(copy,'複製訂單編號');
       copy.onclick=async()=>{try{await navigator.clipboard.writeText(String(o.orderId));notice('訂單編號已複製。');}catch{notice('請選取並複製訂單編號：'+o.orderId);}};
       card.append(title,details,copy);return card;
@@ -117,7 +121,10 @@ async function loadOrders(cursor=null) {
   }catch{if(!cursor)$('buyer-order-list').replaceChildren();locale.setText($('buyer-orders-status'),'無法取得訂單，請稍後重新整理。');}
   finally{readingOrders=false;$('refresh-orders').disabled=false;}
 }
-async function refresh(){session=await api('session');render();if(session.account)await loadOrders();else $('buyer-order-list').replaceChildren();}
+let schoolUI;
+async function refresh(){session=await api('session');render();if(session.account&&!session.account.device)await loadOrders();else $('buyer-order-list').replaceChildren();await schoolUI?.load();}
+schoolUI=mountSchoolUI({api,locale,getSession:()=>session,refresh,notice,clearLease:()=>sessionStorage.removeItem(leaseKey)});
+
 $('more-orders').onclick=()=>{if(nextOrderCursor)loadOrders(nextOrderCursor);};
 $('refresh-orders').onclick=async()=>{try{await refresh();}catch{locale.setText($('buyer-orders-status'),'無法更新狀態，請重新登入。');}};
 document.querySelectorAll('[data-play]').forEach(button=>button.addEventListener('click',()=>launch(button.dataset.play)));

@@ -98,7 +98,8 @@ export function createOperatorWorkflow({origin,secure,operators,now=Date.now,get
   }
   function status(order,actor){
     const e=getState().entitlements[key(order.accountId,actor.brand)]??null;
-    return {order,entitlement:e?{...e,active:!e.revoked&&e.expiresAt>now()}:null,
+    const school=order.schoolSeats?getState().schools?.[order.accountId]??null:null;
+    return {order,school,entitlement:order.schoolSeats?null:e?{...e,active:!e.revoked&&e.expiresAt>now()}:null,
       history:store().audit.filter(a=>a.brand===actor.brand&&a.orderId===order.id)};
   }
   return { prune, async route(req,res,route){
@@ -150,7 +151,9 @@ export function createOperatorWorkflow({origin,secure,operators,now=Date.now,get
           .sort((a,b)=>b.createdAt-a.createdAt).slice(0,50)});
     }
     if(route==='/api/cloud/operator/order/create'){
-      const {accountId,plan,amountNTD,note='',requestId}=input;
+      const {accountId,plan,amountNTD,note='',requestId,schoolSeats=null}=input;
+      const isSchool=schoolSeats!==null;
+      if(isSchool&&(actor.brand!=='creator'||plan!=='player'||!Number.isInteger(schoolSeats)||schoolSeats<1||schoolSeats>100))return json(res,400,{error:'學校全功能版限三緯列印，設備數須為1–100。'});
       if(typeof accountId!=='string'||!idPattern.test(accountId)||!getState().accounts[accountId])return json(res,404,{error:'找不到會員。'});
       if(!PLANS.includes(plan)||!Number.isSafeInteger(amountNTD)||amountNTD<1||amountNTD>1_000_000||
          !text(note,200)||typeof requestId!=='string'||!requestPattern.test(requestId))return json(res,400,{error:'請核對方案、金額及訂單資料。'});
@@ -158,14 +161,15 @@ export function createOperatorWorkflow({origin,secure,operators,now=Date.now,get
       const previous=store().requests[requestKey];
       if(previous){
         const order=visible(previous,actor);
-        if(!order||order.accountId!==accountId||order.plan!==plan||order.amountNTD!==amountNTD||order.note!==note.trim())
+        if(!order||order.accountId!==accountId||order.plan!==plan||order.amountNTD!==amountNTD||order.note!==note.trim()||(order.schoolSeats??null)!==schoolSeats)
           return json(res,409,{error:'此請求已存在不同資料，請重新建立。'});
         return json(res,200,{...status(order,actor),idempotent:true});
       }
       const existing=getState().entitlements[key(accountId,actor.brand)];
-      if(existing&&!existing.revoked&&existing.expiresAt>now()&&existing.plan!==plan)
+      if(!isSchool&&existing&&!existing.revoked&&existing.expiresAt>now()&&existing.plan!==plan)
         return json(res,409,{error:'現有有效方案不同，請先確認正式轉方案政策再收款。'});
-      const open=Object.values(store().orders).find(o=>o.brand===actor.brand&&o.accountId===accountId&&['pending','paid'].includes(o.state));
+      if(isSchool&&Object.values(getState().schoolSeats??{}).filter(x=>x.ownerId===accountId&&!x.revoked).length>schoolSeats)return json(res,409,{error:'請先減少有效設備數，再建立續約訂單。'});
+      const open=Object.values(store().orders).find(o=>o.brand===actor.brand&&o.accountId===accountId&&Boolean(o.schoolSeats)===isSchool&&['pending','paid'].includes(o.state));
       if(open)return json(res,409,{error:'此會員已有待收款或待開通訂單。',orderId:open.id});
       const prefix=actor.brand==='league'?'KLG':'S3D',day=dateCode(now()),counterKey=actor.brand+':'+day;
       let orderId;
@@ -175,11 +179,26 @@ export function createOperatorWorkflow({origin,secure,operators,now=Date.now,get
         while(c.orders[orderId]||next.orders[actor.brand+':'+orderId]);
         c.sequence[counterKey]=counter;
         c.orders[orderId]={id:orderId,brand:actor.brand,accountId,plan,amountNTD,note:note.trim(),state:'pending',
-          createdAt:now(),createdBy:actor.id,receipt:null,activatedAt:null};
+          createdAt:now(),createdBy:actor.id,receipt:null,activatedAt:null,...(isSchool?{schoolSeats}: {})};
         c.requests[requestKey]=orderId;
-        audit(c,actor,'order-created',orderId,{accountId,plan,amountNTD});
+        audit(c,actor,'order-created',orderId,{accountId,plan,amountNTD,...(isSchool?{schoolSeats}:{})});
       });
       return json(res,201,status(visible(orderId,actor),actor));
+    }
+    if(route==='/api/cloud/operator/school/revoke'){
+      const {accountId,confirmed,reason}=input;
+      if(actor.brand!=='creator')return json(res,403,{error:'無此品牌營運權限。'});
+      if(typeof accountId!=='string'||!idPattern.test(accountId)||confirmed!==true||!text(reason,200,true))
+        return json(res,400,{error:'須確認撤銷學校方案並填寫原因。'});
+      const school=getState().schools?.[accountId];
+      if(!school)return json(res,404,{error:'找不到學校授權。'});
+      if(school.revoked)return json(res,200,{ok:true,idempotent:true});
+      change((next,c)=>{
+        next.schools[accountId].revoked=true;
+        for(const seat of Object.values(next.schoolSeats??{}))if(seat.ownerId===accountId&&!seat.revoked){seat.revoked=true;seat.generation++;}
+        audit(c,actor,'school-revoked',school.orderId,{accountId,reason:reason.trim()});
+      });
+      return json(res,200,{ok:true});
     }
     if(route==='/api/cloud/operator/entitlement/revoke'){
       const {accountId,confirmed,reason}=input;
@@ -217,6 +236,19 @@ export function createOperatorWorkflow({origin,secure,operators,now=Date.now,get
       if(order.state==='activated')return json(res,200,{...status(order,actor),idempotent:true});
       if(order.state!=='paid'||order.receipt?.receivedNTD!==order.amountNTD)
         return json(res,409,{error:'未完成收款確認，不可開通。'});
+      if(order.schoolSeats){
+        const previous=getState().schools?.[order.accountId];
+        if(Object.values(getState().schoolSeats??{}).filter(x=>x.ownerId===order.accountId&&!x.revoked).length>order.schoolSeats)
+          return json(res,409,{error:'有效設備數已超過新購席位，請先整理。'});
+        const expiresAt=Math.max(now(),previous?.revoked?0:previous?.expiresAt??0)+YEAR_MS;
+        change((next,c)=>{
+          next.schools??={};next.schoolSeats??={};
+          next.schools[order.accountId]={ownerId:order.accountId,seatLimit:order.schoolSeats,expiresAt,orderId:order.id,revoked:false};
+          const target=c.orders[order.id];target.state='activated';target.activatedAt=now();target.activatedBy=actor.id;target.expiresAt=expiresAt;
+          audit(c,actor,'school-activated',order.id,{accountId:order.accountId,schoolSeats:order.schoolSeats,expiresAt});
+        });
+        return json(res,200,status(visible(order.id,actor),actor));
+      }
       const k=key(order.accountId,actor.brand),existing=getState().entitlements[k];
       if(existing&&!existing.revoked&&existing.expiresAt>now()&&existing.plan!==order.plan)
         return json(res,409,{error:'現有有效方案不同，請先確認正式轉方案政策。'});
