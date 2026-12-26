@@ -343,5 +343,49 @@ export const productStrings = {
   "設備練習": {
     "en": "Device practice",
     "vi": "Luyện tập trên thiết bị"
+  },
+  "設備名稱前綴（例如電腦教室）": {
+    "en": "Device name prefix (e.g. classroom)",
+    "vi": "Tiền tố tên thiết bị (ví dụ phòng học)"
+  },
+  "起始編號": {
+    "en": "Starting number",
+    "vi": "Số bắt đầu"
+  },
+  "設備數量": {
+    "en": "Number of devices",
+    "vi": "Số thiết bị"
+  },
+  "批次建立設備帳號": {
+    "en": "Create device accounts in bulk",
+    "vi": "Tạo hàng loạt tài khoản thiết bị"
+  },
+  "批次設備登入資料": {
+    "en": "Batch device credentials",
+    "vi": "Thông tin đăng nhập hàng loạt"
+  },
+  "請先私下保存並逐台交付。登入憑證只顯示這一次，不會保存在瀏覽器；勿分享完整清單給學員。": {
+    "en": "Keep this list privately and deliver each credential separately. Credentials appear only once and are not saved in the browser; never share the complete list with learners.",
+    "vi": "Lưu riêng danh sách và giao từng thông tin đăng nhập. Chỉ hiển thị một lần và không lưu trong trình duyệt; không chia sẻ toàn bộ với học viên."
+  },
+  "設備帳號清單": {
+    "en": "Device account list",
+    "vi": "Danh sách tài khoản thiết bị"
+  },
+  "複製完整清單": {
+    "en": "Copy complete list",
+    "vi": "Sao chép toàn bộ danh sách"
+  },
+  "請核對設備前綴、數量與起始編號。": {
+    "en": "Check the device prefix, count and starting number.",
+    "vi": "Kiểm tra tiền tố, số lượng và số bắt đầu."
+  },
+  "批次數量超過剩餘席位。": {
+    "en": "Batch count exceeds available seats.",
+    "vi": "Số lượng vượt quá số chỗ còn lại."
+  },
+  "批次設備名稱重複，未建立任何帳號。": {
+    "en": "Duplicate device names; no accounts created.",
+    "vi": "Tên thiết bị trùng; không tạo tài khoản nào."
   }
 };

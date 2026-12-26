@@ -116,6 +116,9 @@ export async function startCloudPlay() {
   }
   const timer=setInterval(()=>heartbeat().catch(exit),15000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)heartbeat().catch(exit);});
+  // A restored back/forward-cache document no longer owns its original lock or timer.
+  // Reenter through the lobby rather than running an unverified stale simulator.
+  window.addEventListener('pageshow',event=>{if(event.persisted)exit();});
   window.addEventListener('pagehide',()=>{
     clearInterval(timer);releaseLock?.();
     // Do not send stop on reload: a new page may already have resumed this lease.

@@ -118,3 +118,35 @@ test('school operator revocation is separate from personal license, and isolates
   const renew=await create(cloud,creator,a,{schoolSeats:1});await confirm(cloud,creator,renew);await activate(cloud,creator,renew.id);
   assert.equal((await sr('/device/login',{seatId:seat.seat.seatId,credential:seat.credential},{})).status,401);
 });
+
+test('batch school provisioning is all-or-nothing, bounded and credentials are shown once',async()=>{
+  const {cloud,state,fail}=fixture(),owner=await buyer(cloud,'batch-owner'),other=await buyer(cloud,'batch-other');
+  const creator=await operator(cloud,2);
+  const order=await create(cloud,creator,owner,{schoolSeats:100});await confirm(cloud,creator,order);await activate(cloud,creator,order.id);
+  const batch=(input,h=owner.headers)=>req(cloud,'/api/cloud/school/seat/batch-create',input,h);
+  const createBatch={prefix:'電腦教室',start:1,count:30};
+  assert.equal((await batch(createBatch,other.headers)).status,403);
+  assert.equal((await batch({...createBatch,count:101})).status,400);
+  assert.equal((await batch({...createBatch,start:99999})).status,400);
+  assert.equal((await batch({...createBatch,prefix:'bad\nname'})).status,400);
+  fail(true);await assert.rejects(batch(createBatch),/write failed/);fail(false);
+  assert.equal(Object.keys(state().schoolSeats??{}).length,0);
+  const issued=await batch(createBatch);assert.equal(issued.status,201);
+  const devices=issued.body.devices;assert.equal(devices.length,30);
+  assert.equal(devices[0].seat.name,'電腦教室-001');assert.equal(devices.at(-1).seat.name,'電腦教室-030');
+  assert.equal(new Set(devices.map(d=>d.credential)).size,30);
+  assert.equal(new Set(devices.map(d=>d.seat.seatId)).size,30);
+  assert.equal((await batch(createBatch)).status,409);
+  assert.equal((await batch({prefix:'電腦教室',start:30,count:2})).status,409);
+  assert.equal((await batch({prefix:'電腦教室',start:31,count:71})).status,409);
+  assert.equal(Object.keys(state().schoolSeats).length,30);
+  const view=(await req(cloud,'/api/cloud/school',{},owner.headers,'GET')).body;
+  assert.equal(view.seats.length,30);
+  for(const d of devices){assert.ok(!JSON.stringify(state()).includes(d.credential));assert.ok(!JSON.stringify(view).includes(d.credential));}
+  const {seat,credential}=devices[0];
+  const login=await req(cloud,'/api/cloud/school/device/login',{seatId:seat.seatId,credential});assert.equal(login.status,200);
+  assert.equal((await batch({prefix:'x',start:1,count:1},firstCookie(login))).status,403);
+  const rest=await batch({prefix:'電腦教室',start:31,count:70});
+  assert.equal(rest.status,201);assert.equal(rest.body.devices.length,70);
+  assert.equal((await batch({prefix:'電腦教室',start:101,count:1})).status,409);
+});

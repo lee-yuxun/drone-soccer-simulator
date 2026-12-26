@@ -273,7 +273,26 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
         if(req.method!=='POST'||(!schoolOf(s.id)&&!cleanup))return json(res,403,{error:'學校授權未開通或已到期。'});
         const input=await body(req);
         if((!schoolOf(s.id)&&!cleanup)||!session(sid))return json(res,403,{error:'學校授權已失效。'});
-        if(route.endsWith('/create')){
+        if(route==='/api/cloud/school/seat/batch-create'){
+          const prefix=typeof input.prefix==='string'?input.prefix.trim():'';
+          const {count,start}=input;
+          if(!prefix||prefix.length>72||/[\u0000-\u001f\u007f]/.test(prefix)||
+            !Number.isInteger(count)||count<1||count>100||
+            !Number.isInteger(start)||start<1||start+count-1>99999)
+            return json(res,400,{error:'請核對設備前綴、數量與起始編號。'});
+          const rows=Object.values(state.schoolSeats??{}).filter(x=>x.ownerId===s.id&&!x.revoked);
+          if(rows.length+count>schoolOf(s.id).seatLimit)return json(res,409,{error:'批次數量超過剩餘席位。'});
+          const names=Array.from({length:count},(_,i)=>prefix+'-'+String(start+i).padStart(3,'0'));
+          const existing=new Set(rows.map(x=>x.name));
+          if(names.some(name=>existing.has(name)))return json(res,409,{error:'批次設備名稱重複，未建立任何帳號。'});
+          const created=names.map(name=>{
+            const id=opaque(),credential=opaque();
+            return {seat:{id,ownerId:s.id,name,credentialHash:sha(credential).toString('hex'),createdAt:now(),generation:1,revoked:false},credential};
+          });
+          update(next=>{next.schoolSeats??={};for(const {seat} of created)next.schoolSeats[seat.id]=seat;});
+          return json(res,201,{devices:created.map(({seat,credential})=>({seat:seatView(seat),credential}))});
+        }
+        if(route==='/api/cloud/school/seat/create'){
           const name=typeof input.name==='string'?input.name.trim():'';
           if(!name||name.length>80||/[\u0000-\u001f\u007f]/.test(name))return json(res,400,{error:'須填寫設備名稱。'});
           const rows=Object.values(state.schoolSeats??{}).filter(x=>x.ownerId===s.id&&!x.revoked);
@@ -286,11 +305,11 @@ export function createCloudAccess({ path, origin, secure, clientId, operatorToke
         const seat=typeof input.seatId==='string'&&idPattern.test(input.seatId)?state.schoolSeats?.[input.seatId]:null;
         if(!seat||seat.ownerId!==s.id)return json(res,404,{error:'找不到設備。'});
         if(input.confirmed!==true)return json(res,400,{error:'須確認操作。'});
-        if(route.endsWith('/revoke')){
+        if(route==='/api/cloud/school/seat/revoke'){
           if(!seat.revoked)update(next=>{next.schoolSeats[seat.id].revoked=true;next.schoolSeats[seat.id].generation++;});
           return json(res,200,{seat:seatView(state.schoolSeats[seat.id])});
         }
-        if(route.endsWith('/reissue')){
+        if(route==='/api/cloud/school/seat/reissue'){
           if(seat.revoked)return json(res,409,{error:'已撤銷的設備需重新建立。'});
           const credential=opaque();
           update(next=>{next.schoolSeats[seat.id].credentialHash=sha(credential).toString('hex');next.schoolSeats[seat.id].generation++;});

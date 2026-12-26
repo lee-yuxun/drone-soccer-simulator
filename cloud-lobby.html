@@ -42,6 +42,7 @@
 <button id="school-refresh" type="button">重新整理學校席位</button>
 <p id="school-summary" role="status" aria-live="polite"></p>
 <form id="school-seat-create" class="school-form" hidden><label>設備名稱（例如教室01）<input name="name" required maxlength="80" autocomplete="off"></label><button type="submit">建立設備帳號</button></form>
+<form id="school-seat-batch" class="school-form" hidden><label>設備名稱前綴（例如電腦教室）<input name="prefix" required maxlength="72" autocomplete="off"></label><label>起始編號<input name="start" type="number" min="1" max="99999" value="1" required></label><label>設備數量<input name="count" type="number" min="1" max="100" value="1" required></label><button type="submit">批次建立設備帳號</button></form>
 <div id="school-seats"></div>
 <div id="school-classroom" class="school-classroom" hidden>
 <h3>校方班級名單（本機）</h3>
@@ -56,6 +57,9 @@
 <dialog id="school-credential"><h2>已建立設備登入資料</h2><p>登入憑證只顯示這一次。請私下保存及交付給指定設備；遺失時可由管理者重發，舊憑證會立即失效。</p>
 <div class="school-form"><label>設備帳號 <input id="school-credential-id" readonly></label><label>設備登入憑證 <input id="school-credential-value" readonly></label></div>
 <div class="actions"><button type="button" id="school-copy-credential">複製設備登入資料</button><button type="button" id="school-close-credential">完成並清除畫面</button></div></dialog>
+<dialog id="school-batch-credential"><h2>批次設備登入資料</h2><p>請先私下保存並逐台交付。登入憑證只顯示這一次，不會保存在瀏覽器；勿分享完整清單給學員。</p>
+<label>設備帳號清單<textarea id="school-batch-values" rows="12" cols="50" readonly spellcheck="false" autocomplete="off" data-locale-skip></textarea></label>
+<div class="actions"><button type="button" id="school-copy-batch">複製完整清單</button><button type="button" id="school-close-batch">完成並清除畫面</button></div></dialog>
 <section class="account orders" id="buyer-orders" hidden aria-labelledby="buyer-orders-heading">
 <div><h2 id="buyer-orders-heading">我的訂單</h2><p>查看訂單編號、方案、應付金額和開通狀態；只顯示這個帳號的訂單。</p></div>
 <button type="button" id="refresh-orders">重新整理訂單</button>
