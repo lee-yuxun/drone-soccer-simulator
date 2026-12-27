@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-27-public-trial",
-  "scope": "15-minute browser trial only; production licenses unchanged",
+  "version": "2026-12-27-public-trial-formal-entry",
+  "scope": "Approved 15-minute static trial and official account-edition link; legacy licenses unchanged",
   "sha256": {
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "assets/arena.glb": "8b2d6542d1a25c908a5ff67635732422d45787131c16aeef37ccce0ed93db63e",
@@ -18,10 +18,10 @@
     "assets/soccer-drone-icon-192.png": "51d3bc3ff6ff11ef08e4ec3c4be8aebabf080c80b7592924bd654657224f1910",
     "assets/soccer-drone-icon-512.png": "64be9c76723fe287005a479e5c9f608ddb8e69708f3f5531bf3a128b06e83dd4",
     "assets/soccer-drone-icon.svg": "dc9d08ba7d973d724ff1fccf99809a0ba5d29818311aa474c5e3182a541f9dee",
-    "index.html": "e5850dcfa1bf8e309b625d9768040c5a37801a3c66b2247599349906a290e010",
+    "index.html": "0b709c74fec0c0817bb7c2e15df7e02a35822d966ace7f7ab5668e667972a577",
     "models.html": "81c88c23f7fee810ceadf726fb3a0a4208b7b7c8afd8fbc1f2dc0569ad8124c2",
     "play.html": "71ed69a78b31b577bfcbfdce0529020936166e3ca1f0fc3db4b6a01f458d3328",
-    "product.html": "e5850dcfa1bf8e309b625d9768040c5a37801a3c66b2247599349906a290e010",
+    "product.html": "0b709c74fec0c0817bb7c2e15df7e02a35822d966ace7f7ab5668e667972a577",
     "src/models.js": "277e031cd790c7fcdc4d31398b0c8d8c5b926a5ea9e11d62c0d1dfbc7668ac3d",
     "src/preview.js": "80555b1329a1be0d11cab99d6c8335a627fbab07fe27f8dcdbf2ce430abfcc2d",
     "src/sim/access-ui.js": "b0fd7fb1c4b5c356e8b77b5b1d7387697953526a701835e0e2b206ebdae28e46",
