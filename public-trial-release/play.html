@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="zh-Hant" class="sim-booting">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>足球無人機模擬器</title>
+<meta name="sim-room-endpoint" content="">
+<style>
+html.sim-booting{background:#0b1928;color:#edfff9}
+html.sim-booting body>.topbar,html.sim-booting body>main.shell,html.sim-booting body>#start-menu{display:none!important}
+#sim-boot{display:none}
+html.sim-booting #sim-boot{min-height:100dvh;display:grid;place-content:center;gap:14px;box-sizing:border-box;padding:22px;font:600 18px/1.5 system-ui,-apple-system,sans-serif;text-align:center;background:radial-gradient(ellipse at 50% 30%,#1c4354,#0a1725 74%);color:#e9fff8}
+#sim-boot>strong{font-size:clamp(24px,5vw,38px)}
+#sim-boot p{margin:0;color:#b9e7df}
+#sim-boot a{color:#a2f4d9;text-decoration:underline}
+</style>
+<link rel="stylesheet" href="./src/sim/style.css">
+<script type="importmap">
+{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
+</script>
+<link rel="icon" type="image/svg+xml" href="./assets/soccer-drone-icon.svg">
+<link rel="stylesheet" href="./src/sim/public-trial.css">
+</head>
+<body data-static-host>
+<section id="sim-boot" aria-label="準備模擬器" role="status" aria-live="polite"><strong>足球無人機模擬器</strong><p id="sim-boot-message">正在準備遊玩選單…</p><a href="./">返回入口</a><noscript>請啟用 JavaScript 後重新整理。</noscript></section>
+<header class="topbar">
+  <a class="brand" href="./" aria-label="足球無人機模擬器">
+    <span class="brand-icon" aria-hidden="true">◎</span>
+    <span><strong>足球無人機</strong><small>飛行模擬器</small></span>
+  </a>
+  <nav class="modes" aria-label="模式">
+    <button type="button" data-mode="quick" aria-pressed="false">快速體驗</button>
+    <button type="button" data-mode="free" aria-pressed="true">自由飛行</button>
+    <button type="button" data-mode="training" aria-pressed="false">30 級訓練</button>
+    <button type="button" data-mode="relay" aria-pressed="false">趣味賽</button>
+    <button type="button" data-mode="match" aria-pressed="false">對戰</button>
+    <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">連線對戰</button>
+    <button type="button" class="primary" id="quick-room" hidden>一鍵開房</button>
+    <button type="button" id="league-standings-entry" hidden>積分排行榜</button>
+  </nav>
+  <div class="utilities">
+    <button type="button" id="access-player" hidden></button>
+    <button type="button" id="creator-classroom-entry" data-dialog="creator-classroom-dialog" hidden>班級訓練</button>
+    <button type="button" id="creator-demo-entry" data-dialog="creator-demo-dialog" hidden>創客展示</button>
+    <button type="button" data-dialog="rules-dialog">規則教學</button>
+    <button type="button" id="device-button" data-dialog="device-dialog">綁定設備</button>
+    <button type="button" data-dialog="settings-dialog">設定</button>
+  </div>
+</header>
+<main id="file-start" class="shell" hidden>
+  <section class="card">
+    <h1>開啟區網房主頁面</h1>
+    <p>在專案資料夾執行 <code>npm run lan</code>。服務啟動後會開啟房主頁面並顯示區網網址。</p>
+    <p><a href="http://127.0.0.1:8766/?lan=1">開啟本機房主頁面</a> · <a href="https://lee-yuxun.github.io/drone-soccer-simulator/">開啟公開版</a></p>
+  </section>
+</main>
+<main class="shell">
+  <section class="cockpit" aria-label="模擬器">
+    <header class="statbar">
+      <div class="team red"><span class="team-symbol" aria-hidden="true">▲</span><span id="red-team">紅隊</span><strong id="red-score">00</strong></div>
+      <div class="timebox"><small id="time-label">飛行時間</small><strong id="clock">00:00</strong></div>
+      <div class="team blue"><strong id="blue-score">00</strong><span id="blue-team">藍隊</span><span class="team-symbol" aria-hidden="true">◆</span></div>
+      <p id="brush-status" role="status" hidden></p>
+      <div id="return-notice" class="return-notice" role="status" aria-live="polite" hidden><strong>⚠ 回場提醒 · <span id="return-notice-teams"></span></strong><span id="return-notice-copy"></span></div>
+    </header>
+    <p id="access-update-notice" class="room-connection-notice" role="status" hidden></p>
+    <p id="room-connection-notice" class="room-connection-notice" role="status" hidden></p>
+    <section id="quick-guide" aria-labelledby="quick-phase-title" hidden>
+      <div role="status">
+        <h2 id="quick-phase-title"></h2>
+        <p id="quick-prompt"></p>
+        <p id="quick-input-help"></p>
+      </div>
+      <p id="quick-score" hidden></p>
+    </section>
+    <div class="viewport">
+      <div id="stage" tabindex="-1">
+      <div id="relay-countdown" role="status" hidden></div>
+      <div id="relay-result" role="status" aria-live="polite" hidden>
+        <strong id="relay-result-title"></strong><span id="relay-result-score"></span>
+      </div></div>
+      <div class="touch-stick" id="touch-left" aria-hidden="true" hidden><i></i></div>
+      <div class="touch-stick" id="touch-right" aria-hidden="true" hidden><i></i></div>
+      <div class="touch-stick" id="touch-p2-left" aria-hidden="true" hidden><i></i></div>
+      <div class="touch-stick" id="touch-p2-right" aria-hidden="true" hidden><i></i></div>
+      <div class="lensbar">
+        <label for="camera">視角</label>
+        <select id="camera" aria-label="飛行視角">
+          <option value="sideline">第三人稱・場邊選手</option><option value="follow" selected>後方追蹤</option><option value="fpv">FPV</option>
+          <option value="goal">選手視角・我方球框下</option><option value="top">俯視</option><option value="orbit">自由觀戰</option>
+        </select>
+      </div>
+      <button type="button" id="goal-fullscreen" hidden>全螢幕</button>
+      <aside id="controller-hud" aria-label="控制器即時狀態"><button type="button" id="controller-hud-toggle" aria-pressed="false" title="顯示／隱藏即時操控"><span aria-hidden="true">🎮</span> <span id="controller-hud-label">控制器</span></button><output id="controller-hud-live" hidden></output></aside>
+      <p id="role-tag" class="role-chip">▲ 紅隊 · 得分手</p>
+      <div class="lensbar lensbar-p2" id="camera-p2-panel" hidden>
+        <label for="camera-p2">玩家 2 視角</label>
+        <select id="camera-p2" aria-label="玩家 2 飛行視角">
+          <option value="follow">後方追蹤</option><option value="fpv">FPV</option>
+          <option value="goal">選手視角・我方球框下</option><option value="sideline">第三人稱・場邊選手</option><option value="top">俯視</option>
+        </select>
+      </div>
+      <p id="role-p2" class="role-chip role-p2" hidden></p>
+      <section id="training-strip" class="training-strip" aria-labelledby="training-title" hidden>
+        <h2 id="training-title"></h2>
+        <p id="learning-run-assignment" hidden></p>
+        <p id="training-help"></p>
+        <p id="training-step"></p>
+        <progress id="training-progress" aria-label="訓練進度" value="0"></progress>
+        <button type="button" id="training-check" data-dialog="safety-dialog" hidden>起飛前巡檢</button>
+      </section>
+      <div id="banner" class="banner" role="status" hidden></div>
+      <div id="webgl-fallback" class="banner" hidden>瀏覽器無法啟用 WebGL。請開啟硬體加速，或改用支援 WebGL 2 的瀏覽器。</div>
+      <div class="telemetry" aria-label="飛行數據">
+        <div><b id="altitude">0.00</b><span>高度 m</span></div>
+        <div><b id="speed">0.00</b><span>速度 m/s</span></div>
+        <div><b id="collisions">0</b><span>碰撞</span></div>
+      </div>
+      <div class="telemetry telemetry-p2" id="telemetry-p2" aria-label="玩家 2 飛行數據" hidden>
+        <div><b id="altitude-p2">0.00</b><span>高度 m</span></div>
+        <div><b id="speed-p2">0.00</b><span>速度 m/s</span></div>
+        <div><b id="collisions-p2">0</b><span>碰撞</span></div>
+      </div>
+      <p id="event-toast" class="toast" role="status" hidden></p>
+      <section id="training-result" class="result" aria-labelledby="training-result-title" hidden></section>
+      <section id="quick-briefing" class="result" aria-labelledby="quick-briefing-title" hidden>
+        <h2 id="quick-briefing-title"></h2>
+        <p id="quick-briefing-text"></p>
+        <p><strong id="quick-briefing-count">5</strong> 秒後開始</p>
+      </section>
+      <section id="quick-result" class="result" aria-labelledby="quick-result-title" hidden>
+        <h2 id="quick-result-title" tabindex="-1">體驗結束</h2>
+        <ul id="quick-outcomes"></ul>
+        <div class="training-result-actions">
+          <button type="button" id="quick-retry" class="primary">再體驗一次</button>
+          <button type="button" id="quick-exit">返回主選單</button>
+        </div>
+      </section>
+    </div>
+    <figure id="quick-stick-demo" aria-labelledby="quick-stick-title" hidden>
+      <figcaption><strong id="quick-stick-title">搖桿示範</strong><span id="quick-stick-instruction"></span></figcaption>
+      <div class="quick-sticks" aria-hidden="true">
+        <div><div class="quick-stick" id="quick-stick-left"><i></i></div><span>左搖桿</span></div>
+        <div><div class="quick-stick" id="quick-stick-right"><i></i></div><span>右搖桿</span></div>
+      </div>
+    </figure>
+    <div id="relay-controls" hidden></div>
+    <div id="survival-controls" hidden></div>
+    <div class="actionbar">
+      <button type="button" class="primary" id="arm">解鎖馬達 <kbd>Space</kbd></button>
+      <button type="button" id="reset">重設 <kbd>Z</kbd></button>
+      <button type="button" id="turtle">翻正 <kbd>T</kbd></button>
+      <button type="button" id="pause">暫停 <kbd>Esc</kbd></button>
+      <button type="button" id="stop" class="danger">停槳</button>
+      <div class="flight-tools">
+        <button type="button" id="touch-toggle" aria-pressed="false" aria-describedby="touch-help" hidden>觸控雙搖桿</button>
+        <button type="button" data-dialog="controller-dialog" id="controller-button">ELRS／手把</button>
+        <button type="button" data-dialog="flight-dialog">飛行資訊</button>
+        <button type="button" data-dialog="replay-dialog">進球軌跡</button>
+      </div>
+      <p id="touch-help" hidden></p>
+    </div>
+    <div class="shared-hud" id="shared-hud" hidden>
+      <span id="shared-status"></span>
+      <button type="button" id="arm-p2">玩家 2 解鎖</button>
+      <button type="button" id="turtle-p2">玩家 2 翻正</button>
+      <button type="button" id="stop-p2">玩家 2 停槳</button>
+      <small id="shared-pads"></small>
+      <small>I／K 升降 · J／L 轉向 · U／O 前後 · Y／P 左右</small>
+    </div>
+    <div id="training-controls" class="training-controls" hidden></div>
+  </section>
+  <section id="replay-controls" class="card replay" hidden>
+    <div class="card-heading"><h2>進球軌跡回放</h2><button type="button" id="replay-close">返回飛行</button></div>
+    <div class="replay-row">
+      <button type="button" id="replay-play">播放</button><button type="button" id="replay-frame">逐格</button>
+      <button type="button" id="replay-restart">從頭播放</button><label>速度 <select id="replay-speed"><option>.25</option><option>.5</option><option selected>1</option><option>2</option></select> ×</label>
+      <input id="replay-time" type="range" min="0" max="1" value="0" step=".01" aria-label="回放時間"><output id="replay-clock">0.00 s</output>
+      <label>色彩 <select id="replay-paint"><option value="team">隊色</option><option value="velocity">速度</option><option value="height">高度</option></select></label>
+      <button type="button" id="replay-png">匯出 PNG</button>
+    </div>
+    <div id="replay-players"></div>
+    <p id="replay-metrics"></p>
+  </section>
+  <footer>課程／模擬器設計：李宇軒 Xuan</footer>
+</main>
+
+<dialog id="quick-dialog" aria-labelledby="quick-title">
+  <div class="dialog-head"><h2 id="quick-title">快速體驗</h2><button type="button" data-close>取消</button></div>
+  <p>操控練習最多 1 分鐘。接著練習穿門得分與攔截防守，各有 30 秒，完成任務就自動進階。最後進行單人刷分賽與 AI 對戰，各 1 分鐘，每場前有 5 秒說明與倒數。</p>
+  <label class="quick-player-choice">同機玩家數 <select id="quick-players"><option value="1">單人</option><option value="2">雙人</option><option value="3">三人</option><option value="4">四人（四格分割）</option></select></label>
+  <p>2–4 人各自練習相同課程，每人需一支 USB 四軸控制器。</p>
+  <button type="button" class="primary" id="quick-start">開始快速體驗</button>
+</dialog>
+<dialog id="fun-start-dialog" aria-labelledby="fun-start-title">
+  <div class="dialog-head"><h2 id="fun-start-title">趣味賽</h2><button type="button" data-close>取消</button></div>
+  <form id="fun-start-form" class="menu-mode-form">
+    <label>玩法 <select id="fun-variant"><option value="brush">刷分賽</option><option value="cross">交替穿門</option><option value="obstacles">障礙賽訓練場</option><option value="survival">生存賽</option></select></label>
+    <fieldset id="obstacle-course-options" hidden>
+      <legend>障礙訓練設定</legend>
+      <label>場地配置 <select id="obstacle-layout"><option value="highlow">高低交錯</option><option value="slalom">S 型繞行</option><option value="mixed">綜合穿越</option></select></label>
+      <label>球門數量 <select id="obstacle-count"><option value="8">8 個環</option><option value="10">10 個環</option><option value="12">12 個環</option></select></label>
+    </fieldset>
+    <label>同機玩家數 <select id="fun-players"><option value="1">單人</option><option value="2">雙人</option></select></label>
+    <label>時間 <select id="fun-duration"><option value="60">1 分鐘</option><option value="120">2 分鐘</option></select></label>
+    <button type="submit" class="primary">開始挑戰</button>
+  </form>
+</dialog>
+<dialog id="match-start-dialog" aria-labelledby="match-start-title">
+  <div class="dialog-head"><h2 id="match-start-title">對戰</h2><button type="button" data-close>取消</button></div>
+  <form id="match-start-form">
+    <label class="match-duration">對戰模式 <select name="profile" id="match-profile"><option value="duel-1v1">1 對 1 · 球機 vs 守門</option><option value="course-3v3" selected>3 對 3</option><option value="course-5v5">5 對 5</option><option value="fai-f9ab-2026">3 對 3 · 手動規則</option></select></label>
+    <p class="match-note" id="duel-help" hidden>同一台電腦分割畫面。球機至少進一球就贏；守門方守到時間結束未失球就贏。</p>
+    <fieldset id="match-play" class="match-roles">
+      <legend id="match-team-size">3 對 3</legend>
+      <label><input type="radio" name="match-kind" value="solo" checked><span><strong>單機單人對戰</strong><small>一人飛行，AI 補上兩隊空位。</small></span></label>
+      <label><input type="radio" name="match-kind" value="versus"><span><strong>單機雙人對戰</strong><small>分割畫面，兩人分屬紅藍隊。</small></span></label>
+      <label><input type="radio" name="match-kind" value="coop"><span><strong>單機雙人合作</strong><small>分割畫面，同隊對抗 AI。</small></span></label>
+    </fieldset>
+    <details id="match-advanced">
+      <summary><span>進階設定</span><small id="match-settings-summary"></small></summary>
+      <div class="match-config">
+        <label class="match-duration">AI 進攻強度 <select name="attack-level" id="match-attack-level"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+        <label class="match-duration">AI 防守強度 <select name="defense-level" id="match-defense-level"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5" selected>5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+        <small>1 最簡單，10 最困難；僅影響電腦球機。</small>
+        <label class="match-duration">每局時間 <select name="round-seconds" id="match-round"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option><option value="240">4 分鐘</option><option value="300">5 分鐘</option></select></label>
+        <fieldset class="brush-duration">
+          <legend>玩家 1 的角色</legend>
+          <label><input type="radio" name="pilot-role" value="striker" checked><span>得分手</span></label>
+          <label><input type="radio" name="pilot-role" value="defender"><span>防守</span></label>
+        </fieldset>
+      </div>
+    </details>
+    <div class="match-footer"><button type="submit" class="primary">開始比賽</button></div>
+  </form>
+</dialog>
+
+<dialog id="flight-dialog">
+  <div class="dialog-head"><h2 id="mode-title">自由飛行</h2><button type="button" data-close>關閉</button></div>
+  <p id="mode-copy">在紅藍球場練習起飛、懸停與穿門。</p>
+  <div class="flight-details">
+    <div class="data-row"><span>飛行狀態</span><strong id="flight-status">待解鎖</strong></div>
+    <div class="data-row"><span>輸入</span><strong id="input-status">鍵盤</strong></div>
+    <div class="data-row"><span>場地</span><strong id="field-status">6 × 3 × 3 m</strong></div>
+  </div>
+  <div class="attitude"><span>俯仰 <b id="pitch">0°</b></span><span>滾轉 <b id="roll">0°</b></span><span>航向 <b id="heading">0°</b></span></div>
+  <div id="mode-extra"></div>
+  <div class="button-row">
+    <button type="button" data-dialog="controls-dialog">操作按鍵</button>
+    <button type="button" data-dialog="safety-dialog">飛行安全</button>
+    <button type="button" data-dialog="records-dialog">訓練成績</button>
+    <a href="./models.html">3D 模型</a>
+  </div>
+</dialog>
+<dialog id="pause-dialog">
+  <div class="dialog-head"><h2>飛行暫停</h2><button type="button" data-close>關閉</button></div>
+  <div class="button-row"><button type="button" class="primary" data-close>繼續飛行</button><button type="button" id="restart-run">重新開始</button><button type="button" data-dialog="controls-dialog">操作說明</button><button type="button" data-dialog="safety-dialog">飛行安全</button><button type="button" id="return-free">返回主選單</button></div>
+</dialog>
+<dialog id="controls-dialog">
+  <div class="dialog-head"><h2>操作說明</h2><button type="button" data-close>關閉</button></div>
+  <table><thead><tr><th>操作</th><th>按鍵</th></tr></thead><tbody id="quick-keys"></tbody></table>
+  <p>手機和平板可在自己的球場畫面左、右半邊各按住並拖曳，放手就回中。先解鎖馬達，再升高到門心。保持同一高度，從中場朝底線飛，整顆護籠穿過圓門才得分。</p>
+  <p>進階手動模式的傾斜會減少垂直推力，轉向或平移時可補油門。</p>
+</dialog>
+<dialog id="settings-dialog">
+  <div class="dialog-head"><h2>模擬設定</h2><button type="button" data-close>完成</button></div>
+  <nav class="settings-tabs" aria-label="設定分類">
+    <button type="button" data-settings="pilot" aria-controls="settings-pilot" aria-pressed="true">操控</button>
+    <button type="button" data-settings="media" aria-controls="settings-media" aria-pressed="false">畫面與音效</button>
+    <button type="button" data-settings="course" aria-controls="settings-course" aria-pressed="false">訓練</button>
+  </nav>
+  <section class="settings-panel" id="settings-pilot">
+    <div id="flight-settings"></div>
+    <div class="settings-device"><div><strong>遙控器與手把</strong><p>連接 ELRS 或遊戲手把後，校正四個軸的方向。</p></div><button type="button" data-dialog="controller-dialog">連接與校正</button></div>
+    <details><summary>自訂鍵盤按鍵</summary><div id="key-settings" class="form-grid"></div></details>
+    <details>
+      <summary>玩家 2 鍵盤按鍵（同機雙人）</summary>
+      <p>點選要更改的按鍵，再按下新鍵。可按 Esc 取消。玩家 1 的同機鍵位與全場快捷鍵為保留鍵。</p>
+      <div id="key-settings-p2" class="form-grid"></div>
+      <p id="key-settings-p2-status" role="status"></p>
+      <button type="button" id="reset-keys-p2">還原玩家 2 預設鍵位</button>
+    </details>
+  </section>
+  <section class="settings-panel" id="settings-media" hidden><div id="sound-settings" class="form-grid"></div><button type="button" id="test-sound">試聽進球音效</button></section>
+  <section class="settings-panel" id="settings-course" hidden><p>調整訓練的過關門檻與提示。</p><div id="teacher-settings" class="form-grid"></div></section>
+</dialog>
+<dialog id="controller-dialog" aria-labelledby="controller-title">
+  <div class="dialog-head"><h2 id="controller-title">ELRS／遊戲手把</h2><button type="button" data-close>完成</button></div>
+  <p id="pad-description" role="status">等待手機或平板辨識遙控器。配對後請動一下搖桿或按鍵。</p>
+  <details open id="pad-pairing">
+    <summary>手機和平板連線方式</summary>
+    <ol>
+      <li>藍牙：在相容的 ESP32 ELRS 發射模組選 <strong>ExpressLRS Lua → BLE Joystick</strong>，再到裝置的藍牙設定配對。</li>
+      <li>有線：以支援資料傳輸的 USB 線連接，必要時使用 OTG 轉接，並在 EdgeTX 遙控器選 <strong>USB Joystick</strong>。</li>
+      <li>回到這個頁面，動一下搖桿或按鍵。看到已偵測後，把兩支搖桿都放到中央，包含不會自動回中的油門。</li>
+    </ol>
+    <p>裝置與瀏覽器必須能把遙控器辨識成遊戲控制器。部分 iPhone／iPad 不會辨識特定遙控器。</p>
+  </details>
+  <label class="pad-device" id="pad-player-label" hidden>設定玩家 <select id="pad-player"><option value="1">玩家 1</option><option value="2">玩家 2</option></select></label>
+  <label class="pad-device">控制器 <select id="pad-device"></select></label>
+  <div class="button-row">
+    <button type="button" class="primary" id="pad-calibrate" disabled>開始 Mode 2 校正</button>
+    <button type="button" id="pad-cancel" hidden>取消校正</button>
+  </div>
+  <p id="pad-detect" role="status"></p>
+  <div class="settings-device">
+    <div><strong>遙控器功能綁定</strong>
+      <label class="pad-device">要設定的功能
+        <select id="pad-learn-command"><option value="arm">解鎖／上鎖馬達</option><option value="reset">重設（同 Z）</option><option value="turtle">翻正</option><option value="shield">防護罩（生存賽）</option><option value="burst">飛彈（生存賽遊戲道具）</option><option value="pulse">子彈（生存賽遊戲道具）</option></select>
+      </label>
+      <small id="pad-learn-current"></small>
+      <p id="pad-arm-status" role="status">可按實體鍵或扳動撥桿，不必查編號。</p></div>
+    <div class="button-row">
+      <button type="button" id="pad-arm-learn" disabled>偵測按鍵／撥桿</button>
+      <button type="button" id="pad-arm-clear" hidden>清除此功能的綁定</button>
+      <button type="button" class="primary" id="pad-arm-confirm" hidden>確認使用這個鍵</button>
+      <button type="button" id="pad-arm-cancel" hidden>取消按鍵設定</button>
+    </div>
+  </div>
+  <details id="pad-shortcuts" open hidden><summary>遙控器按鍵設定</summary>
+    <p>按一下實體鍵查看編號，再選擇要用的按鍵。按住不會重複觸發。道具鍵只在生存賽生效。</p>
+    <div id="pad-button-settings" class="form-grid"></div><small id="pad-button-live"></small>
+    <p id="pad-button-status" role="status"></p>
+  </details>
+  <details id="pad-usb-monitor">
+    <summary>檢查遙控器 USB 訊號</summary>
+    <p>選對玩家和遙控器。讓飛行搖桿保持不動，按下記錄後，一次只操作一個按鍵或撥桿。不要用電源鍵。</p>
+    <button type="button" id="pad-monitor-start" disabled>記錄目前位置並開始監看</button>
+    <p id="pad-monitor-count"></p>
+    <p id="pad-monitor-events" role="status"></p>
+    <p>GX12：在 EdgeTX 的獨立模擬器模型裡，先將要用的按鍵或開關分配到輸出通道，再選 USB Joystick。沒有輸出訊號的鍵無法綁定。</p>
+  </details>
+  <div id="pad-meters" class="pad-meters" aria-label="即時四軸輸入" hidden></div>
+  <details id="pad-advanced" hidden><summary>手動軸向與死區</summary>
+    <div id="pad-settings" class="form-grid"></div>
+    <div class="button-row"><button type="button" id="pad-center">記錄搖桿中位</button><button type="button" id="pad-clear">清除這支控制器的校正</button></div>
+  </details>
+</dialog>
+<dialog id="rules-dialog">
+  <div class="dialog-head"><h2>第一次玩足球無人機</h2><button type="button" data-close>關閉</button></div>
+  <nav class="rules-chapters" id="rules-chapters" aria-label="教學章節"></nav>
+  <section class="rules-lesson" aria-labelledby="rules-demo-title">
+    <h3 id="rules-demo-title"></h3>
+    <p id="rules-demo-copy"></p>
+    <canvas id="rules-demo" width="640" height="228" aria-hidden="true"></canvas>
+    <p id="rules-demo-caption"></p>
+    <div class="rules-playback"><button type="button" id="rules-play">播放</button><input type="range" min="0" max="100" value="0" id="rules-timeline" aria-label="動畫進度"></div>
+  </section>
+  <section class="rules-quiz" aria-labelledby="rules-question">
+    <h3 id="rules-question"></h3>
+    <div class="button-row" id="rules-answers"></div>
+    <p id="rules-feedback" role="status"></p>
+    <button type="button" class="primary" id="rules-practice">開始實飛練習</button>
+  </section>
+  <details><summary>防守、罰球與正式規則</summary>
+  <p>防守方在己方球門內連續停留達 3 秒即犯規；得分手進球後必須繞門返場，不得反穿。平手時雙方各派一名得分手與防守手，輪流進攻各 10 秒，仍平手則繼續下一輪。</p>
+  <p>課程設定與正式賽事可能不同，正式比賽依裁判及賽事公告執行。<a href="https://www.fai.org/page/sporting-rules-0" target="_blank" rel="noopener">FAI 官方規則</a></p>
+  <table><thead><tr><th>FAI 規則</th><th>模擬器設定</th><th>性質</th></tr></thead><tbody id="rules-body"></tbody></table>
+  </details>
+</dialog>
+<dialog id="safety-dialog">
+  <div class="dialog-head"><h2>飛行安全</h2><button type="button" data-close>關閉</button></div>
+  <p>沿著清單檢查。遇到異常，先停槳，提醒旁人，隔離場地，再由老師處理。</p>
+  <fieldset id="checklist">
+    <legend>起飛前巡檢</legend>
+    <label><input type="checkbox"> 防護籠與螺旋槳固定</label>
+    <label><input type="checkbox"> 電池外觀無異常，已牢固固定</label>
+    <label><input type="checkbox"> 遙控器連線、頻率與緊急停槳已確認</label>
+    <label><input type="checkbox"> 網籠封閉，場地淨空，人員站在安全區</label>
+  </fieldset>
+  <details><summary>危害與風險分級</summary><p>使用發生機率 × 影響程度評估風險。低風險可在監督下練習。中風險要加上隔離或改用模擬。高風險（例如電池膨脹或有人闖入）立即停止。</p><p>先移開危害，再用模擬替代、網籠隔離、飛行員分區與護眼裝備減少接觸。</p></details>
+  <details><summary>卡網、翻覆、斷線或低電量</summary><p>立刻停槳並警示旁人。卡網或碰撞後等老師處理。翻覆時先確認周圍無人。低電量時在安全區降落並交由老師檢查。</p></details>
+  <p>實機飛行須遵循教練指導、場地規範與正式操作程序。</p>
+  <button type="button" class="primary" id="confirm-check" disabled>確認完成巡檢</button>
+</dialog>
+<dialog id="device-dialog">
+  <div class="dialog-head"><h2>設備編號綁定</h2><button type="button" data-close>關閉</button></div>
+  <p>輸入球機或主板標示的設備編號，將它與本瀏覽器的模擬器設定關聯。可隨時更換或解除。這不是硬體驗證、登入或付費授權，編號不會傳到房間。</p>
+  <form id="device-form" class="form-grid">
+    <label>設備編號 <input id="device-serial" type="text" maxlength="64" required spellcheck="false" autocapitalize="characters" autocomplete="off"></label>
+    <div class="button-row"><button class="primary" type="submit">儲存綁定</button><button type="button" id="device-clear">解除綁定</button></div>
+  </form>
+  <p id="device-status" role="status"></p>
+</dialog>
+<dialog id="lan-dialog">
+  <div class="dialog-head"><h2>連線對戰</h2><button type="button" data-close aria-label="返回模擬器">返回</button></div>
+  <div id="lan-status" role="status"></div>
+  <button type="button" id="lan-cancel-reconnect" hidden>取消重連</button>
+  <section id="lan-entry">
+    <p id="lan-online-help" hidden>在瀏覽器內建立 3 對 3 房間，再複製邀請連結給朋友。不必另外啟動房主程式。</p>
+    <div id="lan-public-help" hidden>
+      <h3>加入比賽或觀戰</h3>
+      <p>連上與房主相同的 Wi‑Fi，再掃描房主的 QR Code 或貼上分享網址。</p>
+      <form id="lan-host-form" class="room-form">
+        <label>房主分享的網址 <input id="lan-host-url" type="text" inputmode="url" maxlength="256" placeholder="http://192.168.1.10:8766/" spellcheck="false" required></label>
+        <button type="submit" class="primary">開啟房主頁面</button>
+      </form>
+      <details id="lan-host-setup">
+        <summary>我要在這台電腦開房</summary>
+        <p>下載並解壓房主程式。Mac 可雙擊「開啟區網對戰.command」，也可在專案資料夾使用終端機。首次使用需安裝 Node.js LTS。</p>
+        <p><a href="https://github.com/lee-yuxun/drone-soccer-simulator/archive/refs/heads/main.zip">下載房主程式</a> · <a href="https://nodejs.org/en/download">安裝 Node.js LTS</a> · <a href="https://github.com/lee-yuxun/drone-soccer-simulator#同一區網對戰">房主設定步驟</a></p>
+        <p>服務啟動後會自動開啟房主頁面。若已啟動但頁面尚未開啟，可使用下方連結。</p>
+        <p><a id="lan-open-local" href="http://127.0.0.1:8766/?lan=1">開啟這台電腦的房主頁面</a></p>
+      </details>
+    </div>
+    <div id="lan-room-controls">
+      <section id="lan-directory" aria-labelledby="lan-directory-title" hidden>
+        <div class="lan-directory-head">
+          <h3 id="lan-directory-title">區網房間</h3>
+          <button type="button" id="lan-refresh">重新整理</button>
+        </div>
+        <p id="lan-directory-status" role="status"></p>
+        <ul id="lan-room-list" class="lan-room-list"></ul>
+      </section>
+      <div id="lan-cloud-create-format" class="form-grid" hidden>
+        <label>對戰人數 <select id="lan-cloud-create-size"><option value="3">3 對 3（最多 6 人）</option><option value="5">5 對 5（最多 10 人）</option></select></label>
+        <label>每局時間 <select id="lan-cloud-create-time"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180" selected>3 分鐘</option></select></label>
+        <label><input type="checkbox" id="lan-cloud-create-ai" checked> 允許 AI 補空位</label>
+        <label id="lan-rank-option" hidden><input type="checkbox" id="lan-cloud-create-ranked"> 排名賽（全真人；斷線不計分）</label>
+      </div>
+      <div class="button-row"><button type="button" class="primary" id="lan-create">建立 3 對 3 房間</button></div>
+      <details id="lan-host-share" open hidden>
+        <summary>分享區網入口</summary>
+        <div class="room-invite">
+          <img id="lan-host-qr" width="144" height="144" alt="掃描 QR Code 開啟房主頁面">
+          <div class="room-invite-link">
+            <label id="lan-host-network-label" hidden>房主網路 <select id="lan-host-network"></select></label>
+            <label>房主分享網址 <input id="lan-host-share-url" type="text" readonly></label>
+            <button type="button" id="lan-copy-host">複製房主網址</button>
+            <p>同一個 Wi‑Fi 的玩家可掃描進入房間列表。</p>
+          </div>
+        </div>
+      </details>
+      <p id="lan-host-hint" hidden>在房主電腦使用 <code>npm run lan</code>，即可產生同一個 Wi‑Fi 可用的分享網址。</p>
+      <details>
+        <summary>使用房間代碼加入</summary>
+        <form id="lan-join-form" class="button-row"><label>房間代碼 <input id="lan-code" maxlength="16" pattern="(?:[0-9A-Fa-f]{4}|[0-9A-Fa-f]{16})" type="text" autocapitalize="characters" required></label><button type="submit">加入房間</button></form>
+      </details>
+      <details id="lan-tournament-create">
+        <summary>舉辦月賽、季賽或年賽</summary>
+        <form id="lan-tournament-form" class="room-form">
+          <label>賽事名稱 <input name="title" type="text" maxlength="36" required></label>
+          <fieldset class="tournament-period">
+            <legend>賽期</legend>
+            <label>賽事類型 <select name="kind"><option value="month">月賽</option><option value="quarter">季賽</option><option value="year">年賽</option></select></label>
+            <label>年度 <input name="year" type="number" min="2000" max="9999" required></label>
+            <label id="lan-edition-label"><span>月份</span><select name="edition" aria-label="期別"></select></label>
+          </fieldset>
+          <label>隊伍（2–12 隊，每行一個隊名） <textarea name="teams" rows="4" maxlength="300" required></textarea></label>
+          <button type="submit" class="primary">建立賽事</button>
+        </form>
+      </details>
+    </div>
+    <details id="lan-saved-tournaments" hidden>
+      <summary>繼續我的賽事</summary>
+      <div class="button-row"><label>已舉辦的賽事 <select id="lan-tournament-saved"></select></label><button type="button" id="lan-tournament-resume">回到賽事</button></div>
+    </details>
+    <details id="lan-advanced">
+      <summary>進階連線與練習房</summary>
+      <label class="room-endpoint">外部 WSS 伺服器 <input id="lan-server" type="url" maxlength="256" placeholder="wss://伺服器網址/room" spellcheck="false"></label>
+      <div class="button-row" id="lan-practice"><label>練習房 <select id="lan-size"><option value="3">3 對 3 練習</option><option value="5">5 對 5 練習</option></select></label><button type="button" id="lan-create-practice">建立練習房</button></div>
+    </details>
+  </section>
+  <section id="lan-lobby" hidden>
+    <p id="lan-room"></p>
+    <p id="lan-rank-status" role="status" hidden></p>
+    <section id="lan-event" aria-labelledby="lan-event-title" hidden>
+      <h3 id="lan-event-title"></h3>
+      <p id="lan-event-progress" role="status"></p>
+      <label id="lan-fixture-label" hidden>切換未完成對戰 <select id="lan-fixture"></select></label>
+      <details><summary>賽程與比分</summary><ol id="lan-fixtures"></ol></details>
+      <details><summary>排行榜</summary><div class="tournament-table"><table>
+        <thead><tr><th scope="col">名次</th><th scope="col">隊伍</th><th scope="col">場次</th><th scope="col">勝</th><th scope="col">敗</th><th scope="col">局差</th><th scope="col">球差</th></tr></thead>
+        <tbody id="lan-standings"></tbody>
+      </table></div></details>
+    </section>
+    <details id="lan-share">
+      <summary>邀請玩家</summary>
+      <div class="room-invite">
+        <img id="lan-qr" width="144" height="144" alt="掃描 QR Code 加入房間" hidden>
+        <div class="room-invite-link">
+          <p id="lan-share-copy"></p>
+          <label id="lan-address-label" hidden>房主網路 <select id="lan-address"></select></label>
+          <label>邀請連結 <input id="lan-share-url" type="text" readonly></label>
+          <button type="button" id="lan-invite">複製邀請連結</button>
+        </div>
+      </div>
+    </details>
+    <div id="lan-cloud-lobby-format" class="form-grid" hidden>
+      <label>對戰人數 <select id="lan-cloud-lobby-size"><option value="3">3 對 3</option><option value="5">5 對 5</option></select></label>
+      <label>每局時間 <select id="lan-cloud-lobby-time"><option value="60">1 分鐘</option><option value="120">2 分鐘</option><option value="180">3 分鐘</option></select></label>
+      <p>更改賽制會清除準備狀態，請玩家重新確認。</p>
+    </div>
+    <div id="seats" class="seats"></div>
+    <p id="lan-ai-setting" hidden><label><input type="checkbox" id="lan-fill-ai"> 開賽時由 AI 補空位</label></p>
+    <p id="lan-ai-status" aria-live="polite"></p>
+    <details id="lan-match-settings" hidden><summary>比賽設定</summary><div id="room-options" class="form-grid"></div></details>
+    <div class="button-row"><button type="button" id="lan-watch">觀戰席</button><button type="button" id="lan-ready">準備</button><button type="button" id="lan-start" class="primary">開始比賽</button><button type="button" id="lan-return" hidden>返回比賽</button><button type="button" id="lan-leave">離開房間</button></div>
+  </section>
+</dialog>
+<dialog id="creator-classroom-dialog" class="brand-course-dialog">
+  <div class="dialog-head"><h2>三緯列印｜班級訓練工作台</h2><button type="button" data-close>關閉</button></div>
+  <p>班級與學員代號只儲存在本帳號、本瀏覽器，不會同步到其他設備。這不是學校管理帳號或正式認證。</p>
+  <p>建議使用學員代號，不輸入真實姓名。請定期匯出 CSV 備份。最多儲存 3000 筆練習紀錄，不會自動覆蓋舊紀錄。</p>
+  <div class="brand-course-grid">
+    <form id="classroom-create"><label>新班級名稱 <input name="name" maxlength="24" required autocomplete="off"></label><button type="submit">新增班級</button></form>
+    <label>選擇班級 <select id="classroom-select"></select></label>
+    <form id="classroom-learner-create"><label>學員代號 <input name="tag" maxlength="24" required autocomplete="off"></label><label>隊伍（選填） <input name="team" maxlength="24" autocomplete="off"></label><button id="classroom-add-learner" type="submit">新增學員</button></form>
+    <label>下一次練習學員 <select id="classroom-learner"></select></label>
+  </div>
+  <div class="brand-course-active"><strong id="classroom-active"></strong><button id="classroom-start-next" type="button" class="primary">開始下一個未通過關卡</button><button id="classroom-export" type="button">匯出班級進度 CSV</button><button type="button" data-dialog="records-dialog">訓練成績</button></div>
+  <p id="classroom-active-hud" hidden></p><p id="classroom-status" role="status"></p>
+  <h3>個人訓練進度</h3><div id="classroom-progress" class="brand-course-table"></div>
+  <h3>隊伍訓練進度</h3><div id="classroom-teams" class="brand-course-table"></div>
+</dialog>
+<dialog id="creator-demo-dialog" class="brand-course-dialog">
+  <div class="dialog-head"><h2>三緯列印｜創客展示工作台</h2><button type="button" data-close>關閉</button></div>
+  <p>從產品展示開始，或選擇趣味練習。快速體驗可選擇 1～4 人，其餘趣味模式目前最多雙人同機。</p>
+  <div class="brand-course-grid"><button id="creator-quick" type="button" class="primary">快速體驗（1～4 人）</button><button type="button" data-demo-preset="display">場邊產品展示</button>
+    <label>趣味模式人數 <select id="creator-demo-players"><option value="1" selected>單人</option><option value="2">雙人</option></select></label>
+    <button type="button" data-demo-preset="obstacle">障礙競速（1 分鐘）</button><button type="button" data-demo-preset="crossing">交替穿門（1 分鐘）</button><button type="button" data-demo-preset="scoring">刷分體驗（1 分鐘）</button>
+    <a href="./models.html?edition=creator" target="_blank" rel="noopener">3D 模型展示</a>
+  </div><p>班級管理、學員進度與課堂練習由三緯列印版本提供。</p>
+</dialog>
+<dialog id="league-standings-dialog" aria-labelledby="league-standings-title">
+  <div class="dialog-head"><h2 id="league-standings-title">K LEAGUE 積分榜</h2><button type="button" data-close>關閉</button></div>
+  <p>候選積分規則：勝 3 分、和 1 分、敗 0 分。依台灣時間比賽結束日期計入。每組對戰每日最多一次，每人每日最多三場；同分並列。隊伍識別碼依固定玩家名單產生，並非正式戰隊註冊。</p>
+  <div class="button-row"><label>期間 <select id="league-period"><option value="month">月積分榜</option><option value="quarter">季積分榜</option><option value="year">年度積分榜</option></select></label><button type="button" id="league-refresh">更新排名</button></div>
+  <p id="league-status" role="status"></p><p id="league-period-status"></p><p id="league-my-pilot" hidden></p>
+  <h3>個人排名</h3><div class="tournament-table" id="league-personal"></div>
+  <h3>隊伍排名</h3><div class="tournament-table" id="league-teams"></div>
+  <h3 id="league-champion-heading">已結束期間冠軍（同分並列）</h3><div id="league-champions"></div>
+</dialog>
+<dialog id="records-dialog">
+  <div class="dialog-head"><h2>本機訓練成績</h2><button type="button" data-close>關閉</button></div>
+  <div class="button-row"><label>學員代號 <input id="student" maxlength="20" value="PILOT"></label><button type="button" id="export-records">匯出 CSV</button><button type="button" id="training-demo">目前關卡路線示範</button></div>
+  <div id="record-table"></div>
+</dialog>
+<dialog id="replay-dialog">
+  <div class="dialog-head"><h2>進球軌跡</h2><button type="button" data-close>關閉</button></div>
+  <p>回放供教學與賽後分析。正式裁判依現場程序判定。</p>
+  <div class="button-row"><label>範圍 <select id="replay-range"><option value="highlight">精彩片段</option><option value="attack">完整進攻</option></select></label>
+    <button type="button" id="compare-goals">比較全場路線</button><button type="button" id="export-json">匯出 JSON</button><button type="button" id="export-goals">匯出 CSV</button></div>
+  <div id="goal-list"></div>
+</dialog>
+<script>
+if (location.protocol === 'file:') {
+  document.querySelector('.topbar').hidden = true;
+  document.querySelector('main:not(#file-start)').hidden = true;
+  document.getElementById('file-start').hidden = false;
+  document.documentElement.classList.remove('sim-booting');
+} else {
+  const bootError = () => { document.getElementById('sim-boot-message').textContent = '載入未完成，請返回入口再試一次。'; };
+  const bootTimer=setTimeout(()=>{if(document.documentElement.classList.contains('sim-booting'))bootError();},20000);
+  const loadApp = () => {
+    const app = document.createElement('script');
+    app.type = 'module';
+    app.src = './src/sim/trial-play.js';
+    app.addEventListener('error',bootError,{once:true});
+    app.addEventListener('load',()=>clearTimeout(bootTimer),{once:true});
+    document.body.append(app);
+  };
+  if (document.body.hasAttribute('data-cloud-accounts')) {
+    import('./src/sim/cloud-play.js').then(async cloud => {
+      if (await cloud.startCloudPlay()) loadApp();
+      else bootError();
+    }).catch(bootError);
+  } else loadApp();
+}
+</script>
+</body>
+</html>

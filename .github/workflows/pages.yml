@@ -37,9 +37,22 @@ jobs:
       - run: npm run build:pages
         env:
           SIM_PAGES_ROOM_ENDPOINT: ${{ vars.SIM_PAGES_ROOM_ENDPOINT }}
+      - name: Verify approved public trial snapshot
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib, json, pathlib
+          root = pathlib.Path('public-trial-release')
+          manifest = json.loads((root / 'release.json').read_text())
+          expected = manifest['sha256']
+          actual = {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in root.rglob('*') if p.is_file() and p.name != 'release.json'}
+          assert actual == expected
+          assert '15 分鐘試玩' in (root / 'index.html').read_text()
+          assert '<meta name="sim-room-endpoint" content="">' in (root / 'play.html').read_text()
+          PYTHON
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: public-trial-release
 
   deploy:
     needs: build

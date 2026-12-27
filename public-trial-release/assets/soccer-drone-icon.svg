@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>足球無人機模擬器</title>
+<rect width="512" height="512" rx="112" fill="#0d2333"/>
+<g stroke="#53efb4" stroke-width="26" stroke-linecap="round" fill="none">
+<path d="M160 175l192 174m0-174L160 349"/>
+<circle cx="155" cy="159" r="63"/><circle cx="357" cy="159" r="63"/>
+<circle cx="155" cy="353" r="63"/><circle cx="357" cy="353" r="63"/>
+</g>
+<circle cx="256" cy="256" r="95" fill="#f5fbff" stroke="#0d2333" stroke-width="12"/>
+<g fill="#0d2333"><path d="M256 214l41 30-16 49h-50l-16-49z"/><path d="M256 165l23 17-9 27h-28l-9-27zM172 225l29 3 9 27-23 16-24-17zM340 225l-29 3-9 27 23 16 24-17zM201 328l5-28 28-6 14 25-15 21zM311 328l-5-28-28-6-14 25 15 21z"/></g></svg>

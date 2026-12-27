@@ -1,0 +1,100 @@
+/* Touch-capable phone and tablet presentation. No desktop / quick seat changes. */
+#mobile-thumb-guides { display:none; }
+body[data-sim-mobile] { overscroll-behavior-x:none; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+body[data-sim-mobile]:not([data-start-menu]):not(.quick-group-mode) { background:#0a141e; }
+body[data-sim-mobile]:not([data-start-menu]):not(.quick-group-mode) > .topbar {
+  min-height:56px; padding: max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 7px max(10px,env(safe-area-inset-left));
+  gap:6px; background:#172832; border-bottom-color:#4a6876;
+}
+body[data-sim-mobile]:not([data-start-menu]):not(.quick-group-mode) > .topbar :is(button,select) {
+  min-height:44px; font-size:1rem; padding:7px 9px; border-radius:9px;
+}
+body[data-sim-mobile]:not([data-start-menu]):not(.quick-group-mode) > main.shell:not(#file-start) {
+  padding:8px max(6px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left));
+}
+body[data-sim-mobile] .cockpit { border-radius:14px; border-color:#4c6774; background:#15232e; }
+body[data-sim-mobile] .statbar { min-height:54px; padding:0 5px; grid-template-columns:minmax(0,1fr) minmax(84px,.85fr) minmax(0,1fr); }
+body[data-sim-mobile] .statbar .team { gap:5px; font-size:1rem; }
+body[data-sim-mobile] .statbar :is(.team,.timebox) strong { font-size:clamp(1.45rem,4vmin,2.2rem); letter-spacing:0; }
+body[data-sim-mobile] .timebox small { font-size:.85rem; color:#e2eaf1; }
+body[data-sim-mobile] .viewport:not(:fullscreen) { height:clamp(245px,55dvh,690px); border-color:#496574; }
+body[data-sim-mobile] .viewport:has(#stage[data-split=vertical]) { height:max(480px,68dvh); }
+body[data-sim-mobile] .lensbar { top:8px; left:8px; max-width:52%; padding:2px; border-radius:9px; }
+body[data-sim-mobile] .lensbar select { min-width:0; max-width:100%; min-height:44px; font-size:.92rem; background:#142a3b; }
+body[data-sim-mobile] .telemetry { bottom:7px; left:7px; border-color:#91a9bc; background:#102334e8; padding:4px; }
+body[data-sim-mobile] .telemetry div { min-width:55px; padding:0 4px; }
+body[data-sim-mobile] .telemetry b { font-size:1.18rem; letter-spacing:0; }
+body[data-sim-mobile] .telemetry span { font-size:.75rem; color:#e3ecf5; }
+body[data-sim-mobile] .role-chip { top:8px; right:8px; max-width:43%; padding:8px; font-size:.9rem; }
+body[data-sim-mobile] #controller-hud { top:58px; right:8px; max-width:53%; }
+body[data-sim-mobile] #controller-hud-toggle { min-height:44px; padding:8px 10px; font-size:.88rem; }
+body[data-sim-mobile] #controller-hud-live { font-size:.8rem; }
+body[data-sim-mobile] .viewport .toast { bottom:7px; right:7px; max-width:47%; font-size:.86rem; }
+body[data-sim-mobile] .training-strip { font-size:1rem; max-width:55%; right:7px; top:8px; width:auto; }
+body[data-sim-mobile] .training-strip h2 { font-size:1rem; }
+body[data-sim-mobile] .training-strip p { color:#e8eef2; font-size:.85rem; }
+body[data-sim-mobile] .training-strip #training-check { min-height:44px; }
+body[data-sim-mobile] .viewport:has(.training-strip:not([hidden])) #controller-hud { top:auto; bottom:65px; }
+body[data-sim-mobile] .actionbar { padding:8px; gap:6px; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
+body[data-sim-mobile] .actionbar > button { min-width:0; min-height:48px; padding:7px 4px; border-color:#65838e; color:#f3f9fc; background:#233b49; font-size:.95rem; white-space:normal; overflow-wrap:anywhere; }
+body[data-sim-mobile] .actionbar > button.primary { color:#071911; background:#67e6b2; border-color:#a8ffd8; }
+body[data-sim-mobile] .actionbar > button.danger { color:#fff2f2; border-color:#cb777f; background:#532f3a; }
+body[data-sim-mobile] .actionbar > button[disabled] { opacity:.62; }
+body[data-sim-mobile] .actionbar kbd { display:none; }
+body[data-sim-mobile] .flight-tools { display:grid; grid-column:1/-1; grid-template-columns:repeat(auto-fit,minmax(80px,1fr)); gap:6px; margin:0; }
+body[data-sim-mobile] .flight-tools button { min-height:44px; min-width:0; font-size:.92rem; padding:5px; overflow-wrap:anywhere; }
+body[data-sim-mobile] #touch-help { grid-column:1/-1; font-size:.9rem; color:#d2e3eb; line-height:1.45; }
+body[data-sim-mobile] :is(.shared-hud,.training-controls,#quick-guide) { padding:8px; }
+body[data-sim-mobile] :is(.shared-hud,.training-controls) :is(button,select) { min-height:44px; font-size:1rem; }
+body[data-sim-mobile] #quick-guide :is(h2,p) { font-size:.96rem; line-height:1.4; }
+body[data-sim-mobile] dialog { width:min(760px,calc(100dvw - 24px)); max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding:16px; font-size:1.05rem; }
+body[data-sim-mobile] dialog :is(button,select,input:not([type=checkbox]):not([type=radio]):not([type=range])) { min-height:44px; min-width:0; font-size:1rem; max-width:100%; }
+body[data-sim-mobile] dialog input[type=range] { min-height:44px; }
+body[data-sim-mobile] dialog :is(.form-grid label,.room-form label,.data-row) { font-size:1rem; }
+body[data-sim-mobile] .viewport:has(#stage[data-touch-flight]) #mobile-thumb-guides { display:block; }
+#mobile-thumb-guides { position:absolute; inset:0; pointer-events:none; z-index:2; }
+.mobile-thumb-guide { position:absolute; display:grid; place-items:center; color:#fff; font:700 1.15rem/1 system-ui; width:clamp(70px,15vmin,112px); aspect-ratio:1; transform:translate(-50%,-50%); border:2px dashed #e3fff6b8; border-radius:50%; background:radial-gradient(circle,#102436b0 0 18%,#152d4070 19% 69%,#19344770 70%); box-shadow:0 0 0 4px #071e3266; }
+.mobile-thumb-guide::before,.mobile-thumb-guide::after { content:'';position:absolute; background:#dcfff4a0; border-radius:6px; }
+.mobile-thumb-guide::before{width:77%;height:1px}
+.mobile-thumb-guide::after{height:77%;width:1px}
+.mobile-thumb-guide i { z-index:1; font-style:normal; width:37%;aspect-ratio:1;border:2px solid #99ffdd;border-radius:50%;background:#163747;display:grid;place-items:center; }
+.mobile-thumb-guide[data-thumb=left]{left:22%;top:71%}
+.mobile-thumb-guide[data-thumb=right]{left:78%;top:71%}
+.mobile-thumb-guide:is([data-thumb=p2-left],[data-thumb=p2-right]){display:none}
+.viewport:has(#stage[data-split]) .mobile-thumb-guide { width:clamp(50px,10vmin,85px); }
+.viewport:has(#stage[data-split]) .mobile-thumb-guide:is([data-thumb=p2-left],[data-thumb=p2-right]){display:grid}
+.viewport:has(#stage[data-split=horizontal]) .mobile-thumb-guide[data-thumb=left]{left:11%}
+.viewport:has(#stage[data-split=horizontal]) .mobile-thumb-guide[data-thumb=right]{left:39%}
+.viewport:has(#stage[data-split=horizontal]) .mobile-thumb-guide[data-thumb=p2-left]{left:61%;top:71%}
+.viewport:has(#stage[data-split=horizontal]) .mobile-thumb-guide[data-thumb=p2-right]{left:89%;top:71%}
+.viewport:has(#stage[data-split=vertical]) .mobile-thumb-guide[data-thumb=left],.viewport:has(#stage[data-split=vertical]) .mobile-thumb-guide[data-thumb=right]{top:34%}
+.viewport:has(#stage[data-split=vertical]) .mobile-thumb-guide[data-thumb=p2-left]{left:22%;top:84%}
+.viewport:has(#stage[data-split=vertical]) .mobile-thumb-guide[data-thumb=p2-right]{left:78%;top:84%}
+.viewport:has(#touch-left:not([hidden])) .mobile-thumb-guide[data-thumb=left],
+.viewport:has(#touch-right:not([hidden])) .mobile-thumb-guide[data-thumb=right],
+.viewport:has(#touch-p2-left:not([hidden])) .mobile-thumb-guide[data-thumb=p2-left],
+.viewport:has(#touch-p2-right:not([hidden])) .mobile-thumb-guide[data-thumb=p2-right]{visibility:hidden}
+body[data-sim-mobile] .touch-stick { border:2px solid #b4ffee; background:#142d41bf; }
+body[data-sim-mobile] .touch-stick i { background:#67e6b2; border:1px solid #e5fff0; }
+body[data-sim-mobile=phone] .topbar .brand small { display:none; }
+body[data-sim-mobile=phone]:not([data-start-menu]) > .topbar .brand strong { font-size:.95rem; }
+body[data-sim-mobile=phone]:not([data-start-menu]) > .topbar .utilities { width:100%; flex-wrap:nowrap; overflow-x:auto; justify-content:flex-start; scrollbar-width:thin; }
+body[data-sim-mobile=phone] .actionbar { grid-template-columns:repeat(3,minmax(0,1fr)); }
+body[data-sim-mobile=phone] .viewport:has(#stage[data-split=vertical]) .lensbar-p2,body[data-sim-mobile=phone] .viewport:has(#stage[data-split=vertical]) .role-p2 { top:calc(50% + 8px); }
+body[data-sim-mobile] .viewport:has(#stage[data-split=horizontal]) :is(.lensbar-p2,.telemetry-p2){left:calc(50% + 7px)}
+body[data-sim-mobile] .viewport:has(#stage[data-split=vertical]) .telemetry:not(.telemetry-p2){bottom:calc(50% + 7px)}
+@media(orientation:landscape) and (max-height:650px){
+ body[data-sim-mobile=phone]:not([data-start-menu]) > .topbar{flex-wrap:nowrap;}
+ body[data-sim-mobile=phone]:not([data-start-menu]) > .topbar .brand{display:none}
+ body[data-sim-mobile=phone]:not([data-start-menu]) > .topbar .utilities{width:auto;min-width:0;margin-left:auto;}
+ body[data-sim-mobile=phone] .viewport:not(:fullscreen){height:clamp(160px,calc(100dvh - 205px),420px)}
+ body[data-sim-mobile=phone] .viewport:has(#stage[data-split=vertical]){height:max(410px,65dvh)}
+ body[data-sim-mobile=phone] .actionbar{grid-template-columns:repeat(5,minmax(0,1fr));}
+ body[data-sim-mobile=phone] .mobile-thumb-guide{width:clamp(62px,15vmin,95px);}
+ body[data-sim-mobile=phone] .viewport:not(:has(#stage[data-split=vertical])) .mobile-thumb-guide{top:60%;}
+ body[data-sim-mobile=phone] .viewport:not(:has(#stage[data-split])) .mobile-thumb-guide[data-thumb=left]{left:29%;}
+ body[data-sim-mobile=phone] .viewport:not(:has(#stage[data-split])) .mobile-thumb-guide[data-thumb=right]{left:71%;}
+}
+/* Four independently calibrated controller seats deliberately keep the existing compact layout. */
+body.quick-seat-mode[data-sim-mobile] #mobile-thumb-guides,body.quick-group-mode[data-sim-mobile] #mobile-thumb-guides{display:none!important}
+body[data-sim-mobile] .cockpit:is(:fullscreen,.fit-screen) > .viewport{height:auto;min-height:0;flex:1 1 auto;}
