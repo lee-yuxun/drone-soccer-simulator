@@ -240,17 +240,17 @@ export const productStrings = {
     "vi": "Xuyên về phía cuối sân đối phương để ghi bàn; quay về vòng ngoài sau ghi bàn."
   },
 
-  "三緯列印｜班級訓練工作台": {
-    "en": "XYZprinting · Class training dashboard",
-    "vi": "XYZprinting · Bảng huấn luyện lớp"
+  "班級訓練工作台": {
+    "en": "Class training dashboard",
+    "vi": "Bảng huấn luyện lớp"
   },
-  "班級管理、學員進度與課堂練習由三緯列印版本提供。": {
-    "en": "Class management, learner progress and classroom practice are provided in the XYZprinting edition.",
-    "vi": "Quản lý lớp, tiến độ học viên và luyện tập trên lớp có trong bản XYZprinting."
+  "班級管理、學員進度與課堂練習由全功能版提供。": {
+    "en": "Class management, learner progress and classroom practice are provided in the full-feature edition.",
+    "vi": "Quản lý lớp, tiến độ học viên và luyện tập trên lớp có trong phiên bản đầy đủ."
   },
-  "K 聯盟｜競技訓練版": {
-    "en": "K LEAGUE · Competitive training edition",
-    "vi": "K LEAGUE · Bản luyện thi đấu"
+  "競技版": {
+    "en": "Competitive Edition",
+    "vi": "Phiên bản thi đấu"
   },
   "個人技術挑戰、攻防練習與競技規則。": {
     "en": "Individual skills, attack and defence practice, and competition rules.",
@@ -260,13 +260,13 @@ export const productStrings = {
     "en": "30-level skill challenges and attack/defence practice",
     "vi": "30 cấp thử thách kỹ năng và luyện tấn công/phòng thủ"
   },
-  "競技房間與規則教學；班級與學員管理由三緯列印版本提供": {
-    "en": "Competitive rooms and rules; class and learner management are in the XYZprinting edition",
-    "vi": "Phòng thi đấu và luật chơi; quản lý lớp và học viên trong bản XYZprinting"
+  "競技房間與規則教學；班級與學員管理由全功能版提供": {
+    "en": "Competitive rooms and rules; class and learner management are in the full-feature edition",
+    "vi": "Phòng thi đấu và luật chơi; quản lý lớp và học viên trong phiên bản đầy đủ"
   },
-  "三緯列印｜創客教育版": {
-    "en": "XYZprinting · Maker education edition",
-    "vi": "XYZprinting · Bản giáo dục sáng tạo"
+  "全功能版": {
+    "en": "Full-feature Edition",
+    "vi": "Phiên bản đầy đủ"
   },
   "產品展示、休閒飛行、班級訓練與創客課程。": {
     "en": "Product demos, casual flight, classroom training and maker courses.",
@@ -288,9 +288,9 @@ export const productStrings = {
     "en": "Ranked match (all human; disconnect voids points)",
     "vi": "Trận xếp hạng (toàn người thật; ngắt kết nối không tính điểm)"
   },
-  "K LEAGUE 積分榜": {
-    "en": "K LEAGUE standings",
-    "vi": "Bảng điểm K LEAGUE"
+  "積分排行榜": {
+    "en": "League standings",
+    "vi": "Bảng xếp hạng điểm"
   },
   "候選積分規則：勝 3 分、和 1 分、敗 0 分。依台灣時間比賽結束日期計入。每組對戰每日最多一次，每人每日最多三場；同分並列。隊伍識別碼依固定玩家名單產生，並非正式戰隊註冊。": {
     "en": "Provisional scoring: win 3, draw 1, loss 0. The match completion date in Taiwan time determines the period. One counted match per pairing per day, and at most three per pilot per day. Equal points share rank. Team IDs use a fixed roster, not formal team registration.",
@@ -328,9 +328,9 @@ export const productStrings = {
     "en": "Champions of closed periods (ties shared)",
     "vi": "Nhà vô địch các kỳ đã kết thúc (đồng hạng)"
   },
-  "K LEAGUE｜競技版": {
-    "en": "K LEAGUE | Competitive Edition",
-    "vi": "K LEAGUE | Phiên bản thi đấu"
+  "競技版": {
+    "en": "Competitive Edition",
+    "vi": "Phiên bản thi đấu"
   },
   "專業飛行、攻防訓練與競技聯賽。": {
     "en": "Professional flight skills, offense and defense, and competitive leagues.",
@@ -340,9 +340,9 @@ export const productStrings = {
     "en": "Individual and team points; monthly, quarterly and annual champions",
     "vi": "Điểm cá nhân và đội; vô địch tháng, quý và năm"
   },
-  "三緯列印｜全功能版": {
-    "en": "XYZprinting | Full-feature Edition",
-    "vi": "XYZprinting | Phiên bản đầy đủ"
+  "全功能版": {
+    "en": "Full-feature Edition",
+    "vi": "Phiên bản đầy đủ"
   },
   "教育創客、飛行訓練、產品展示及趣味體驗。": {
     "en": "Education and making, flight training, product demos and fun activities.",
@@ -352,13 +352,13 @@ export const productStrings = {
     "en": "1–4 player experience, obstacles, gates, 3D showcase and casual friend rooms",
     "vi": "Trải nghiệm 1–4 người, vượt chướng ngại, qua cổng, trình diễn 3D và phòng bạn bè"
   },
-  "K LEAGUE 競技版": {
-    "en": "K LEAGUE Competitive Edition",
-    "vi": "K LEAGUE Phiên bản thi đấu"
+  "競技版": {
+    "en": "Competitive Edition",
+    "vi": "Phiên bản thi đấu"
   },
-  "三緯列印 全功能版": {
-    "en": "XYZprinting Full-feature Edition",
-    "vi": "XYZprinting Phiên bản đầy đủ"
+  "全功能版": {
+    "en": "Full-feature Edition",
+    "vi": "Phiên bản đầy đủ"
   },
   "個人挑戰紀錄": {
     "en": "Personal challenge history",
@@ -464,9 +464,9 @@ export const productStrings = {
     "en": "School purchase | multi-device licensing",
     "vi": "Mua cho trường | cấp phép nhiều thiết bị"
   },
-  "三緯列印全功能版，校方只需建立一張年度多席訂單，人工確認收款後由主管理帳號發放設備帳號。": {
-    "en": "XYZprinting Full-feature Edition: one annual multi-seat order, verified manually. The master account then issues device accounts.",
-    "vi": "Phiên bản đầy đủ XYZprinting: một đơn nhiều chỗ theo năm, xác nhận thanh toán thủ công; tài khoản quản trị cấp tài khoản thiết bị."
+  "全功能版，校方只需建立一張年度多席訂單，人工確認收款後由主管理帳號發放設備帳號。": {
+    "en": "Full-feature Edition: one annual multi-seat order, verified manually. The master account then issues device accounts.",
+    "vi": "Phiên bản đầy đủ: một đơn nhiều chỗ theo năm, xác nhận thanh toán thủ công; tài khoản quản trị cấp tài khoản thiết bị."
   },
   "重新整理學校席位": {
     "en": "Refresh school seats",
@@ -524,9 +524,9 @@ export const productStrings = {
     "en": "Device seats",
     "vi": "Chỗ thiết bị"
   },
-  "尚未開通學校採購方案。請複製會員編號，聯絡三緯列印營運窗口確認採購數量及費用。": {
-    "en": "No school package activated yet. Copy your member ID and contact the XYZprinting operator to confirm quantity and price.",
-    "vi": "Chưa kích hoạt gói trường. Sao chép mã thành viên và liên hệ đơn vị vận hành XYZprinting để xác nhận số lượng và giá."
+  "尚未開通學校採購方案。請複製會員編號，聯絡邱燦煌確認採購數量及費用。": {
+    "en": "No school package activated yet. Copy your member ID and contact Chiu Tsan-Huang to confirm quantity and price.",
+    "vi": "Chưa kích hoạt gói trường. Sao chép mã thành viên và liên hệ Chiu Tsan-Huang để xác nhận số lượng và giá."
   },
   "學校方案使用中": {
     "en": "School plan active",

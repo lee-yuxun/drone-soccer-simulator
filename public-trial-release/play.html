@@ -499,7 +499,7 @@ html.sim-booting #sim-boot{min-height:100dvh;display:grid;place-content:center;g
   </section>
 </dialog>
 <dialog id="creator-classroom-dialog" class="brand-course-dialog">
-  <div class="dialog-head"><h2>三緯列印｜班級訓練工作台</h2><button type="button" data-close>關閉</button></div>
+  <div class="dialog-head"><h2>班級訓練工作台</h2><button type="button" data-close>關閉</button></div>
   <p>班級與學員代號只儲存在本帳號、本瀏覽器，不會同步到其他設備。這不是學校管理帳號或正式認證。</p>
   <p>建議使用學員代號，不輸入真實姓名。請定期匯出 CSV 備份。最多儲存 3000 筆練習紀錄，不會自動覆蓋舊紀錄。</p>
   <div class="brand-course-grid">
@@ -514,16 +514,16 @@ html.sim-booting #sim-boot{min-height:100dvh;display:grid;place-content:center;g
   <h3>隊伍訓練進度</h3><div id="classroom-teams" class="brand-course-table"></div>
 </dialog>
 <dialog id="creator-demo-dialog" class="brand-course-dialog">
-  <div class="dialog-head"><h2>三緯列印｜創客展示工作台</h2><button type="button" data-close>關閉</button></div>
+  <div class="dialog-head"><h2>創客展示工作台</h2><button type="button" data-close>關閉</button></div>
   <p>從產品展示開始，或選擇趣味練習。快速體驗可選擇 1～4 人，其餘趣味模式目前最多雙人同機。</p>
   <div class="brand-course-grid"><button id="creator-quick" type="button" class="primary">快速體驗（1～4 人）</button><button type="button" data-demo-preset="display">場邊產品展示</button>
     <label>趣味模式人數 <select id="creator-demo-players"><option value="1" selected>單人</option><option value="2">雙人</option></select></label>
     <button type="button" data-demo-preset="obstacle">障礙競速（1 分鐘）</button><button type="button" data-demo-preset="crossing">交替穿門（1 分鐘）</button><button type="button" data-demo-preset="scoring">刷分體驗（1 分鐘）</button>
     <a href="./models.html?edition=creator" target="_blank" rel="noopener">3D 模型展示</a>
-  </div><p>班級管理、學員進度與課堂練習由三緯列印版本提供。</p>
+  </div><p>班級管理、學員進度與課堂練習由全功能版提供。</p>
 </dialog>
 <dialog id="league-standings-dialog" aria-labelledby="league-standings-title">
-  <div class="dialog-head"><h2 id="league-standings-title">K LEAGUE 積分榜</h2><button type="button" data-close>關閉</button></div>
+  <div class="dialog-head"><h2 id="league-standings-title">積分排行榜</h2><button type="button" data-close>關閉</button></div>
   <p>候選積分規則：勝 3 分、和 1 分、敗 0 分。依台灣時間比賽結束日期計入。每組對戰每日最多一次，每人每日最多三場；同分並列。隊伍識別碼依固定玩家名單產生，並非正式戰隊註冊。</p>
   <div class="button-row"><label>期間 <select id="league-period"><option value="month">月積分榜</option><option value="quarter">季積分榜</option><option value="year">年度積分榜</option></select></label><button type="button" id="league-refresh">更新排名</button></div>
   <p id="league-status" role="status"></p><p id="league-period-status"></p><p id="league-my-pilot" hidden></p>

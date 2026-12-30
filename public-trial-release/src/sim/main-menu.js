@@ -30,7 +30,7 @@ export function mountMainMenu({locale,voice,onBack,edition}) {
   const brand=element('div','',{class:'start-menu-brand'});
   const icon=element('img','',{src:'./assets/soccer-drone-icon.svg',alt:''});
   const brandNames=element('div');
-  const title=element('strong',edition==='league'?'K LEAGUE 競技版':edition==='creator'?'三緯列印 全功能版':'足球無人機模擬器');
+  const title=element('strong',edition==='league'?'競技版':edition==='creator'?'全功能版':'足球無人機模擬器');
   brandNames.append(title,element('small','DRONE SOCCER SIMULATOR'));brand.append(icon,brandNames);
   const prefs=element('div','',{class:'start-menu-prefs','aria-label':'語言與語音'});
   const langChoice=document.getElementById('sim-ui-language');

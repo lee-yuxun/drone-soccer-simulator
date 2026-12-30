@@ -2373,9 +2373,9 @@ export const uiStrings = {
     "en": "Maker showcase",
     "vi": "Trình diễn sáng tạo"
   },
-  "K LEAGUE｜班級訓練工作台": {
-    "en": "K LEAGUE · Class training dashboard",
-    "vi": "K LEAGUE · Bảng huấn luyện lớp"
+  "班級訓練工作台": {
+    "en": "Class training dashboard",
+    "vi": "Bảng huấn luyện lớp"
   },
   "班級與學員代號只儲存在本帳號、本瀏覽器，不會同步到其他設備。這不是學校管理帳號或正式認證。": {
     "en": "Class and student IDs are saved only in this account and browser, not synced to other devices. This is not a school administrator account or official certification.",
@@ -2425,9 +2425,9 @@ export const uiStrings = {
     "en": "Team training progress",
     "vi": "Tiến độ đội"
   },
-  "三緯列印｜創客展示工作台": {
-    "en": "XYZprinting · Maker showcase dashboard",
-    "vi": "XYZprinting · Bảng trình diễn sáng tạo"
+  "創客展示工作台": {
+    "en": "Maker showcase dashboard",
+    "vi": "Bảng trình diễn sáng tạo"
   },
   "從產品展示開始，或選擇趣味練習。快速體驗可選擇 1～4 人，其餘趣味模式目前最多雙人同機。": {
     "en": "Start with a product demo or fun practice. Quick experience supports 1–4 players; other fun modes currently support up to two local players.",
@@ -2461,9 +2461,9 @@ export const uiStrings = {
     "en": "3D model showcase",
     "vi": "Trình diễn mô hình 3D"
   },
-  "創客體驗版不含 K LEAGUE 班級訓練與正式競技教學紀錄。": {
-    "en": "The maker edition excludes K LEAGUE class training and official competitive training records.",
-    "vi": "Bản sáng tạo không gồm huấn luyện lớp K LEAGUE và hồ sơ huấn luyện thi đấu chính thức."
+  "創客體驗版不含 班級訓練與正式競技教學紀錄。": {
+    "en": "The maker edition excludes class training and official competitive training records.",
+    "vi": "Bản sáng tạo không gồm huấn luyện lớp và hồ sơ huấn luyện thi đấu chính thức."
   },
   "無法儲存，請確認瀏覽器允許本機儲存。": {
     "en": "Unable to save. Confirm that local browser storage is permitted.",
@@ -2973,9 +2973,9 @@ export const uiStrings = {
     "en": "Sign out",
     "vi": "Đăng xuất"
   },
-  "K 聯盟｜競技教學版": {
-    "en": "K LEAGUE · Competitive learning edition",
-    "vi": "K LEAGUE · Bản học tập thi đấu"
+  "競技版": {
+    "en": "Competitive Edition",
+    "vi": "Phiên bản thi đấu"
   },
   "課堂訓練、正式規則、隊伍與競技。": {
     "en": "Classroom training, official rules, teams and competition.",
@@ -2997,9 +2997,9 @@ export const uiStrings = {
     "en": "Start practice",
     "vi": "Bắt đầu luyện tập"
   },
-  "三緯列印｜創客體驗版": {
-    "en": "XYZprinting · Maker experience edition",
-    "vi": "XYZprinting · Bản trải nghiệm sáng tạo"
+  "全功能版": {
+    "en": "Full-feature Edition",
+    "vi": "Phiên bản đầy đủ"
   },
   "產品展示、休閒飛行與創客課程。": {
     "en": "Product demos, casual flight and maker courses.",
@@ -3119,11 +3119,11 @@ export const uiStrings = {
     "en": "Order number copied.",
     "vi": "Đã sao chép mã đơn hàng."
   },
-  "收到 K LEAGUE 房間邀請。登入已開通的對應品牌後即可進入房間。": {
-    "en": "K LEAGUE room invitation received. Sign in with an activated K LEAGUE account to join.",
-    "vi": "Đã nhận lời mời vào phòng K LEAGUE. Đăng nhập tài khoản K LEAGUE đã kích hoạt để tham gia."
+  "收到 競技版 房間邀請。登入已開通的對應版本後即可進入房間。": {
+    "en": "Competitive Edition room invitation received. Sign in with an activated Competitive Edition account to join.",
+    "vi": "Đã nhận lời mời vào phòng thi đấu. Đăng nhập tài khoản phiên bản thi đấu đã kích hoạt để tham gia."
   },
-  "收到 三緯列印 房間邀請。登入已開通的對應品牌後即可進入房間。": {
+  "收到 全功能版 房間邀請。登入已開通的對應版本後即可進入房間。": {
     "en": "Creator room invitation received. Sign in with an activated Creator account to join.",
     "vi": "Đã nhận lời mời vào phòng sáng tạo. Đăng nhập tài khoản sáng tạo đã kích hoạt để tham gia."
   }

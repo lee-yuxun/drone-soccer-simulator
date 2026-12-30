@@ -87,7 +87,7 @@ export async function startCloudPlay() {
   const features=lease.features || {};
   document.body.dataset.cloudEdition=lease.brand;
   const brand=document.querySelector('.topbar .brand strong');
-  if(brand)brand.textContent=lease.brand==='league'?'K LEAGUE 競技版':'三緯列印 全功能版';
+  if(brand)brand.textContent=lease.brand==='league'?'競技版':'全功能版';
   // UI expresses edition capabilities; the server authorizes all online room events.
   const style=document.createElement('style');
   style.textContent = [
