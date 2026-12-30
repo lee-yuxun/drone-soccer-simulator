@@ -524,9 +524,9 @@ export const productStrings = {
     "en": "Device seats",
     "vi": "Chỗ thiết bị"
   },
-  "尚未開通學校採購方案。請複製會員編號，聯絡邱燦煌確認採購數量及費用。": {
-    "en": "No school package activated yet. Copy your member ID and contact Chiu Tsan-Huang to confirm quantity and price.",
-    "vi": "Chưa kích hoạt gói trường. Sao chép mã thành viên và liên hệ Chiu Tsan-Huang để xác nhận số lượng và giá."
+  "尚未開通學校採購方案。請複製會員編號，聯絡業務窗口確認採購數量及費用。": {
+    "en": "No school package activated yet. Copy your member ID and contact business support to confirm quantity and price.",
+    "vi": "Chưa kích hoạt gói trường. Sao chép mã thành viên và liên hệ business support để xác nhận số lượng và giá."
   },
   "學校方案使用中": {
     "en": "School plan active",
