@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-30-official-entry-contact",
+  "version": "2026-12-30-official-entry-contact-clean",
   "scope": "Official account entry and purchase inquiry contact only; existing static trial assets and legacy licenses unchanged.",
   "sha256": {
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -18,10 +18,10 @@
     "assets/soccer-drone-icon-192.png": "51d3bc3ff6ff11ef08e4ec3c4be8aebabf080c80b7592924bd654657224f1910",
     "assets/soccer-drone-icon-512.png": "64be9c76723fe287005a479e5c9f608ddb8e69708f3f5531bf3a128b06e83dd4",
     "assets/soccer-drone-icon.svg": "dc9d08ba7d973d724ff1fccf99809a0ba5d29818311aa474c5e3182a541f9dee",
-    "index.html": "7d8dde351f1d77a2c87329ed57bd50ecd6969a2def6913f60083f75d7e5dc67c",
+    "index.html": "8c4eb30ea9819cadd4a6e9bc709271c8ec8c39fcc0e7d2141b8fb4a485bacb45",
     "models.html": "81c88c23f7fee810ceadf726fb3a0a4208b7b7c8afd8fbc1f2dc0569ad8124c2",
     "play.html": "60c38b3bc2f4bc0303cbf9623374536dbda933210637c1d848eb274ce97f83c6",
-    "product.html": "7d8dde351f1d77a2c87329ed57bd50ecd6969a2def6913f60083f75d7e5dc67c",
+    "product.html": "8c4eb30ea9819cadd4a6e9bc709271c8ec8c39fcc0e7d2141b8fb4a485bacb45",
     "src/models.js": "277e031cd790c7fcdc4d31398b0c8d8c5b926a5ea9e11d62c0d1dfbc7668ac3d",
     "src/preview.js": "80555b1329a1be0d11cab99d6c8335a627fbab07fe27f8dcdbf2ce430abfcc2d",
     "src/sim/access-ui.js": "b0fd7fb1c4b5c356e8b77b5b1d7387697953526a701835e0e2b206ebdae28e46",
