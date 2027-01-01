@@ -58,9 +58,9 @@ const access = managed ? createAccess({ adminToken: process.env.SIM_ADMIN_TOKEN,
   secure: Boolean(publicOrigin), deviceLicenses, releaseVersion: process.env.SIM_RELEASE_VERSION, path: resolve(process.env.SIM_ACCOUNT_FILE ?? resolve(root, 'data/accounts.json')) }) : null;
 const allowedOrigins = new Set((process.env.SIM_ALLOWED_ORIGINS ?? '').split(',').map(value => value.trim()).filter(Boolean));
 const tournaments = loadTournaments(resolve(process.env.SIM_TOURNAMENT_FILE ?? resolve(root, 'data/tournaments.json')));
-const files = /.(?:html|js|css|glb)$/;
+const files = /\.(?:html|js|css|glb|svg)$/;
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary' };
+  '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml' };
 
 let lanDiscoveryWarned = false;
 function lanUrls(preferredAddress) {
@@ -144,7 +144,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     const authPage = access && ['/login.html', '/admin.html'].includes(path);
-    const publicPaths = /^(?:\/(?:index|models|product)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
+    const publicPaths = /^(?:\/(?:index|models|product)\.html|\/(?:src|assets)\/[^.]+\.(?:js|css|glb|svg)|\/node_modules\/three\/(?:build|src|examples\/jsm)\/.+\.js)$/;
     const route = path === '/' ? '/index.html' : path;
     if (!files.test(route) || !authPage && !publicPaths.test(route) || !['GET', 'HEAD'].includes(req.method)) {
       res.writeHead(404).end();

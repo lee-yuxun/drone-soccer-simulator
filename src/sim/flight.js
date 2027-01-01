@@ -27,7 +27,10 @@ export function stepDrone(drone, input, dt, cfg, manual) {
   const live = drone.armed && !drone.flipped && !drone.recovering;
   const assist = !manual && cfg.stabilize;
   const scale = Math.PI / 180 * cfg.tilt;
-  const smooth = 1 - Math.exp(-dt * (assist ? 9 : 4.5));
+  // Faster centering only near neutral; keep full stick response predictable.
+  const stick = Math.max(Math.abs(input.pitch), Math.abs(input.roll));
+  const neutralWeight = 1 - clamp(stick / .35, 0, 1);
+  const smooth = 1 - Math.exp(-dt * (assist ? 9 + 3 * neutralWeight : 4.5));
   const pitch = live ? input.pitch * scale * cfg.sensitivity : 0;
   const roll = live ? input.roll * scale * cfg.sensitivity : 0;
   if (!drone.flipped && !drone.recovering) {
@@ -46,10 +49,18 @@ export function stepDrone(drone, input, dt, cfg, manual) {
   const gravity = 9.81;
   const tiltLift = Math.cos(drone.pitch) * Math.cos(drone.roll);
   const thrust = live ? Math.max(0, (gravity + throttle * 9.2 * cfg.thrust) / (assist ? tiltLift : 1)) : 0;
-  const drag = Math.exp(-dt * (assist ? 2.4 : .72) * cfg.damping);
-  drone.v.x = drone.v.x * drag + (c * forward - s * lateral) * thrust * dt;
-  drone.v.z = drone.v.z * drag + (s * forward + c * lateral) * thrust * dt;
-  drone.v.y = drone.v.y * Math.exp(-dt * (assist ? 4.2 : 1.15) * cfg.damping) + (thrust * tiltLift - gravity) * dt;
+  // Integrate linear drag analytically so different render rates do not alter
+  // the force response. Assisted neutral adds braking, never in manual mode.
+  const horizontalDamping = (assist ? 2.4 + 1.5 * neutralWeight : .72) * cfg.damping;
+  const verticalDamping = (assist ? 4.2 : 1.15) * cfg.damping;
+  const integrate = (velocity, acceleration, damping) => {
+    if (damping <= 1e-8) return velocity + acceleration * dt;
+    const loss = -Math.expm1(-damping * dt);
+    return velocity * (1 - loss) + acceleration * loss / damping;
+  };
+  drone.v.x = integrate(drone.v.x, (c * forward - s * lateral) * thrust, horizontalDamping);
+  drone.v.z = integrate(drone.v.z, (s * forward + c * lateral) * thrust, horizontalDamping);
+  drone.v.y = integrate(drone.v.y, thrust * tiltLift - gravity, verticalDamping);
   for (const axis of axes) drone.p[axis] += drone.v[axis] * dt;
 }
 

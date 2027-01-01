@@ -12,6 +12,7 @@ import { makeReplay, saveTrace, savedTrace } from './replay.js';
 import { mountRulesLesson } from './rules-lesson.js';
 import { createOnlineMotion } from './online-motion.js';
 import { startAccess } from './access-ui.js';
+import { mountModePicker, syncModePicker } from './mode-picker.js';
 import { advanceQuickExperience, createQuickGame, cueStick, newQuickExperience, quickControlCount, quickCues, quickPhases, quickRemaining } from './quick-experience.js';
 
 const controls = { ...structuredClone(controlDefaults), ...read('controls', {}) };
@@ -207,6 +208,7 @@ $('camera-p2').onchange = () => {
 };
 
 function syncTabs() {
+  syncModePicker(mode);
   const state = stateNow();
   document.body.toggleAttribute('data-solo-brush', Boolean(state?.soloBrush));
   document.body.toggleAttribute('data-duel-brush', Boolean(state?.duelBrush));
@@ -1154,7 +1156,7 @@ $('flight-settings').replaceChildren(
   advancedFlight,
 );
 $('sound-settings').replaceChildren(
-  settingChoices('畫質', 'quality', [['low','省電'], ['medium','標準'], ['high','精細']],
+  settingChoices('畫質', 'quality', [['low','省電'], ['medium','標準（自動調整）'], ['high','精細']],
     controls.quality, value => { controls.quality = value; view?.quality(value); saveControls(); }),
   check(controls, 'shake', '碰撞鏡頭震動', saveControls),
   range(controls, 'volume', '主音量', 0, 1, .05, saveControls),
@@ -1468,16 +1470,25 @@ $('lan-return').onclick = () => {
   openMode('lan');
 };
 savedTrace().then(trace => { if (!previousTrace) previousTrace = trace; }).catch(() => {});
+mountModePicker();
 openMode('free');
 startAccess().then(() => lan.restore());
 window.addEventListener('pagehide', () => {
   if (local?.trace?.goals.length) saveTrace(local.trace).catch(() => {});
 });
 
+document.addEventListener('visibilitychange', () => {
+  last = performance.now();
+  accumulator = 0;
+  if (document.hidden) input.clear();
+});
+
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(.1, Math.max(0, (now - last) / 1000));
+  const elapsed = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(.1, elapsed);
   last = now;
+  view?.frameBudget(elapsed);
   if (mode === 'quick') advanceQuick();
   const briefing = mode === 'quick' && quickRun.briefing;
   const blocked = Boolean(document.querySelector('dialog[open]')) || replay.active || briefing;
@@ -1548,7 +1559,7 @@ function frame(now) {
   events(state, own, now);
   if (now - lastHud > 70) { lastHud = now; updateHud(now); }
   if (replay.active) replay.tick(dt);
-  else if (view && now - lastDraw >= (controls.quality === 'low' ? 28 : 14)) {
+  else if (view && now - lastDraw >= 14) {
     const sinceDraw = Math.min(.1, (now - lastDraw) / 1000);
     lastDraw = now;
     const online = mode === 'lan';

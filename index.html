@@ -14,10 +14,12 @@
 <body>
 <header class="topbar">
   <a class="brand" href="./" aria-label="足球無人機模擬器">
-    <span class="brand-icon" aria-hidden="true">◎</span>
+    <span class="brand-icon" aria-hidden="true"><img src="./assets/soccer-drone-icon.svg" alt=""></span>
     <span><strong>足球無人機</strong><small>飛行模擬器</small></span>
   </a>
-  <nav class="modes" aria-label="模式">
+  <div class="mode-picker">
+    <button type="button" id="mode-toggle" aria-expanded="false" aria-controls="mode-nav"><span>飛行模式</span><strong id="mode-current">自由飛行</strong><i aria-hidden="true">⌄</i></button>
+  <nav class="modes" id="mode-nav" aria-label="模式">
     <button type="button" data-mode="quick" aria-pressed="false">快速體驗</button>
     <button type="button" data-mode="free" aria-pressed="true">自由飛行</button>
     <button type="button" data-mode="training" aria-pressed="false">30 級訓練</button>
@@ -26,6 +28,7 @@
     <button type="button" data-dialog="lan-dialog" data-mode-entry="lan">連線對戰</button>
     <button type="button" class="primary" id="quick-room" hidden>一鍵開房</button>
   </nav>
+  </div>
   <div class="utilities">
     <button type="button" id="access-player" hidden></button>
     <button type="button" data-dialog="rules-dialog">規則教學</button>
@@ -165,7 +168,6 @@
     <div id="replay-players"></div>
     <p id="replay-metrics"></p>
   </section>
-  <footer>課程／模擬器設計：李宇軒 Xuan</footer>
 </main>
 
 <dialog id="quick-dialog" aria-labelledby="quick-title">

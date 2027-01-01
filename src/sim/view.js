@@ -1,3 +1,5 @@
+import { createRenderBudget } from './render-budget.js';
+import { createStadiumDetail, createTurfSurface, createContactShadow } from './stadium-detail.js';
 import { RELAY_RADIUS } from './gate-relay.js';
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -78,7 +80,7 @@ export function chasePose(position, yaw, field) {
   eye.y += .34 + .22 * distance;
   eye.y = Math.min(eye.y, field.height - .055);
   const target = position.clone().addScaledVector(forward, .38 * distance);
-  target.y += .085;
+  target.y += .43;
   return { eye, target };
 }
 
@@ -141,15 +143,27 @@ export function splitViewports(width, height) {
 }
 
 export function createView(container) {
-  const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.1;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.55));
   renderer.domElement.setAttribute('aria-label', '足球無人機模擬器 3D 場地');
   container.append(renderer.domElement);
+  const contextNotice = document.createElement('p');
+  contextNotice.className = 'context-notice';
+  contextNotice.setAttribute('role', 'status');
+  contextNotice.textContent = '3D 畫面暫時中斷，正在等待顯示裝置恢復。';
+  contextNotice.hidden = true;
+  container.append(contextNotice);
+  renderer.domElement.addEventListener('webglcontextlost', event => {
+    event.preventDefault(); contextNotice.hidden = false;
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    contextNotice.hidden = true; cameraDirty = true;
+  });
 
   const world = new T.Scene();
-  world.background = new T.Color(0x111d2b);
+  world.background = new T.Color(0x172c3d);
   world.fog = new T.FogExp2(0x111d2b, .039);
   const itemFx=Array.from({length:2},()=>{
     const group=new T.Group();
@@ -207,13 +221,13 @@ export function createView(container) {
   pmrem.dispose();
   environment.dispose();
 
-  const light = new T.DirectionalLight(0xf1faff, 2.05);
+  const light = new T.DirectionalLight(0xf1faff, 1.72);
   light.position.set(-2, 7, 4);
   light.castShadow = true;
   Object.assign(light.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, far: 25 });
   light.shadow.mapSize.set(1024, 1024);
   light.shadow.normalBias = .027;
-  world.add(light, new T.HemisphereLight(0xc5e8ff, 0x607760, 1.17));
+  world.add(light, new T.HemisphereLight(0xc5e8ff, 0x607760, 1.05));
 
   const ground = new T.Mesh(new T.PlaneGeometry(180, 180), colorMesh(0x151f29));
   ground.rotation.x = -Math.PI / 2;
@@ -221,23 +235,7 @@ export function createView(container) {
   ground.receiveShadow = true;
   world.add(ground);
 
-  const stadium = new T.Group();
-  const shaded = colorMesh(0x233244, { roughness: .78 });
-  const structure = new T.BoxGeometry(23, .29, .36);
-  const fixture = new T.BoxGeometry(1.35, .037, .14);
-  const lamp = new T.MeshBasicMaterial({ color: 0x9ebbc8 });
-  for (const side of [-1, 1]) {
-    for (let step = 0; step < 6; step++) {
-      const row = new T.Mesh(structure, shaded);
-      row.position.set(0, step * .28, side * (5.55 + step * .39));
-      stadium.add(row);
-    }
-    for (const x of [-8, -4, 0, 4, 8]) {
-      const strip = new T.Mesh(fixture, lamp);
-      strip.position.set(x, 4.45, 5 * side);
-      stadium.add(strip);
-    }
-  }
+  const stadium = createStadiumDetail(T);
   world.add(stadium);
 
   const camera = new T.PerspectiveCamera(44, 1, .045, 86);
@@ -253,9 +251,22 @@ export function createView(container) {
   let cameraDirty = true;
   const goalCameraFraming = [undefined, undefined];
   let quality = 'medium';
+  let budget = createRenderBudget();
+  let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.55);
+  function updatePixelRatio() {
+    const dpr = window.devicePixelRatio || 1;
+    const next = quality === 'low' ? 1 : Math.min(dpr, quality === 'high' ? 2 : 1.55) *
+      (quality === 'medium' ? budget.scale : 1);
+    if (Math.abs(next - pixelRatio) > .001) {
+      pixelRatio = next;
+      renderer.setPixelRatio(next);
+    }
+  }
   let width = 0;
   let height = 0;
 
+  const shadowTexture = createContactShadow(T);
+  const shadowGeometry = new T.PlaneGeometry(1, 1);
   const dronesGroup = new T.Group();
   const routes = new T.Group();
   const markers = new T.Group();
@@ -296,10 +307,17 @@ export function createView(container) {
     fieldId = id;
     physicalField = state.field;
     cameraDirty = true;
-    if (arena) { world.remove(arena); disposeObject(arena); }
+    if (arena) {
+      const turf = arena.getObjectByName('Detailed turf');
+      turf?.material.map?.dispose();
+      world.remove(arena); disposeObject(arena);
+    }
     const dims = { ...arenaDimensions, ...state.field };
     arena = createArena(world, dims, { meshNet: false });
     addFilteredNet(arena, dims);
+    const turf = createTurfSurface(T, state.field);
+    turf.name = 'Detailed turf';
+    arena.add(turf);
     const red = arena.getObjectByName('Red goal');
     const blue = arena.getObjectByName('Blue goal');
     visibleGoals = [];
@@ -322,6 +340,7 @@ export function createView(container) {
 
   function applyQuality() {
     renderer.shadowMap.enabled = quality === 'high';
+    stadium.visible = quality !== 'low';
     if (arena) arena.getObjectByName('Safety net and zip doors').visible = quality !== 'low';
   }
 
@@ -352,9 +371,14 @@ export function createView(container) {
       color:0x5edfff,transparent:true,opacity:.28,depthWrite:false}));
     shield.visible=false;
     wrapper.add(shield);
-    dronesGroup.add(wrapper, marker);
+    const shadow = new T.Mesh(shadowGeometry, new T.MeshBasicMaterial({
+      map: shadowTexture, transparent: true, depthWrite: false, opacity: .4,
+    }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = .0055;
+    dronesGroup.add(wrapper, marker, shadow);
     const rotors = body.children.filter(node => node.name.startsWith('Rotor '));
-    const model = { wrapper, body, marker, rotors, heading, shield };
+    const model = { wrapper, body, marker, rotors, heading, shield, shadow };
     droneMeshes.set(drone.id, model);
     return model;
   }
@@ -368,8 +392,8 @@ export function createView(container) {
       });
       entry.heading.children.filter(node=>node.geometry.type!=='ConeGeometry').forEach(node=>{node.geometry.dispose();node.material.dispose();});
       entry.shield.geometry.dispose();entry.shield.material.dispose();
-      entry.marker.geometry.dispose(); entry.marker.material.dispose();
-      dronesGroup.remove(entry.wrapper, entry.marker);
+      entry.marker.geometry.dispose(); entry.marker.material.dispose(); entry.shadow.material.dispose();
+      dronesGroup.remove(entry.wrapper, entry.marker, entry.shadow);
       droneMeshes.delete(id);
     }
     for (const drone of drones) {
@@ -378,8 +402,13 @@ export function createView(container) {
       const target = toVec(drone.p);
       const snap = !existing || replay || model.wrapper.position.distanceToSquared(target) > 1.45 ** 2;
       if (snap || online && drone.id !== own) model.wrapper.position.copy(target);
-      else model.wrapper.position.lerp(target, Math.min(1, dt * 23));
+      else model.wrapper.position.lerp(target, 1 - Math.exp(-23 * dt));
       model.marker.position.set(model.wrapper.position.x, .006, model.wrapper.position.z);
+      const altitude = Math.max(0, model.wrapper.position.y - .10);
+      model.shadow.position.x = model.wrapper.position.x;
+      model.shadow.position.z = model.wrapper.position.z;
+      model.shadow.scale.setScalar(.40 + .10 * altitude);
+      model.shadow.material.opacity = .55 * Math.exp(-.58 * altitude);
       if (online && drone.id === own && !snap) {
         const turn = 1 - Math.exp(-dt * 28);
         model.wrapper.rotation.y += turn * angleDelta(model.wrapper.rotation.y, -drone.yaw);
@@ -402,6 +431,7 @@ export function createView(container) {
       const visible = drone.active && (!isolated || own === drone.id) && !(lens === 'fpv' && own === drone.id && !replay);
       model.wrapper.visible = visible;
       model.heading.visible = visible && lens === 'goal' && drone.id === own;
+      model.shadow.visible = visible;
       model.marker.visible = visible && (drone.role === 'striker' || drone.id === own);
     }
   }
@@ -551,18 +581,27 @@ export function createView(container) {
   new ResizeObserver(resize).observe(container);
   resize();
 
+  let lastFrame;
   return {
     mode(name) { view = name; cameraDirty = true; },
     quality(value) {
       quality = value;
-      renderer.setPixelRatio(value === 'low' ? 1 : Math.min(devicePixelRatio, value === 'high' ? 2 : 1.55));
+      budget = createRenderBudget();
+      updatePixelRatio();
       applyQuality();
       resize();
+    },
+    frameBudget(seconds) {
+      if (quality !== 'medium') return;
+      budget.sample(seconds);
+      updatePixelRatio();
     },
     shake(value) { shakeEnabled = value; },
     bump() { collisionShift = 1; },
     draw(state, own, dt, { training, hints = true, playingReplay = false, partner, partnerLens = 'follow', online = false, relayGates = null, relayObstacles = [], relayContacts, survival } = {}) {
       if (!width || !height) return;
+      lastFrame = { state, own, options: { training, hints, playingReplay, partner, partnerLens, online,
+        relayGates, relayObstacles, relayContacts, survival } };
       replay = playingReplay;
       changeField(state, training?.level);
       for (const goal of visibleGoals) goal.draw(state.goalMotion?.[goal.id], state.time);
@@ -594,7 +633,7 @@ export function createView(container) {
         const actor = index ? partner : own;
         const lens = index ? partnerLens : partner && view === 'orbit' ? 'follow' : view;
         const aspect = bounds[2] / bounds[3];
-        const fov = lens === 'sideline' ? PILOT_FOV : lens === 'goal' ? homeGoalFov(aspect) : (state.brushSeconds || relayGates) && lens === 'follow' ? 74 : 44;
+        const fov = lens === 'sideline' ? PILOT_FOV : lens === 'goal' ? homeGoalFov(aspect) : (state.brushSeconds || relayGates) && lens === 'follow' ? 74 : lens === 'follow' ? 52 : 44;
         if (paneCamera.aspect !== aspect || paneCamera.fov !== fov) {
           paneCamera.aspect = aspect;
           paneCamera.fov = fov;
@@ -656,6 +695,10 @@ export function createView(container) {
         }
       }
     },
-    image() { return renderer.domElement.toDataURL('image/png'); },
+    image() {
+      // Draw and read in the same task; no persistent framebuffer is needed.
+      if (lastFrame) this.draw(lastFrame.state, lastFrame.own, 0, lastFrame.options);
+      return renderer.domElement.toDataURL('image/png');
+    },
   };
 }
