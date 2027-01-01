@@ -1,6 +1,6 @@
 {
-  "version": "2026-12-31-business-contact",
-  "scope": "Business contact wording only; official account entry remains unchanged.",
+  "version": "2027-01-01-court-markings",
+  "scope": "Shared turf and restored goal-zone and takeoff markings; public trial only.",
   "sha256": {
     ".nojekyll": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "assets/arena.glb": "8b2d6542d1a25c908a5ff67635732422d45787131c16aeef37ccce0ed93db63e",
@@ -22,7 +22,7 @@
     "models.html": "81c88c23f7fee810ceadf726fb3a0a4208b7b7c8afd8fbc1f2dc0569ad8124c2",
     "play.html": "60c38b3bc2f4bc0303cbf9623374536dbda933210637c1d848eb274ce97f83c6",
     "product.html": "45b59e1bcc54cf825562b1280ae150b080370f95095595ea41608ec5a343a2f3",
-    "src/models.js": "277e031cd790c7fcdc4d31398b0c8d8c5b926a5ea9e11d62c0d1dfbc7668ac3d",
+    "src/models.js": "d90ba364dfa57af17a6e7cb9ab48f238031d5b6f8712802588bf46332c47bbb6",
     "src/preview.js": "80555b1329a1be0d11cab99d6c8335a627fbab07fe27f8dcdbf2ce430abfcc2d",
     "src/sim/access-ui.js": "b0fd7fb1c4b5c356e8b77b5b1d7387697953526a701835e0e2b206ebdae28e46",
     "src/sim/ai-intensity.js": "61f673bc29329376488933e79db3aa7772f90c2db0483d4cd4ef7202a73b5a1a",
@@ -37,7 +37,7 @@
     "src/sim/game.js": "d18e1b8c9f219b4fc2f15def6dccb4647082798960271f19878f489dc5610aae",
     "src/sim/gamepad.js": "1e2e9739f745770e6046bd3b68ff65023991c4dfc78021f684f61a3d37523a42",
     "src/sim/gate-relay.js": "9f042f185000bd960de231b9b845483ebf302ac73a0ac1ccece09dbe2e6911a8",
-    "src/sim/goal-display.js": "f339378cd99c81525a603da7dda2bb33b7c91ff4315c741d0203ffeca6d4cf9c",
+    "src/sim/goal-display.js": "f97b172e95166217eebf295ba20fa5aebc0fccd61a150a20d64cde4e3be269e9",
     "src/sim/goal-motion.js": "ced221cd882a673cbe0d8a2bdc78edad2975ec09120f956b02ef2a847014c731",
     "src/sim/install-app.js": "6819ebbab0a398dfed1eef0935bc872c04c9bdf8aeb4205a093a502eb24faa91",
     "src/sim/lan-private-client.js": "3f36db2af58aab09abe51d81e7df624dc49f1de5e5659957e1ca1a6b1465773b",
@@ -59,7 +59,7 @@
     "src/sim/replay.js": "8210431bd1ba581d7d9d2d56a07e93a030ddaad1ed1fe24f5500c6aaa72cbe39",
     "src/sim/rules-lesson.js": "785a18317b6ac647b20965376d94838966147704a69e266478161fd09fefa5bc",
     "src/sim/soccer-ai.js": "abc42523f3a6625e338427ea22b61cf4acd67961e0f668148d63f4df72830234",
-    "src/sim/sports-visuals.js": "dfb255fab65fdd1df7afe44cbc42d89e1d8c9bb5413eca95d98fe2f22d2b7a87",
+    "src/sim/sports-visuals.js": "e7fa1b74f7d1a894a87253599ca23566b859c737b9a995066dd1b1ef73621d6a",
     "src/sim/style.css": "8d20327b07a4a8326f89c86559986567bab40679c88361a65e981cd98f98fb13",
     "src/sim/tournament.js": "e32511e205958679da076819d56ab32de4c01154fea9a08714aaa0c0dadd1d24",
     "src/sim/trace.js": "93d63230ee1e660760a8bcc971d83591d76a42cf2708ecbafdb953d80ef8be84",
@@ -67,7 +67,7 @@
     "src/sim/trial-clock.js": "ad7b7e35b027d797d87397423db414f2f15b0c0f965586e337aa81e3c00ff4ac",
     "src/sim/trial-entry.js": "a59fc70e2905c1b020c632cfc95b322a9876b7559526c7040443deefd8960d56",
     "src/sim/trial-play.js": "280a80cc5908da23433aeb8930b4fcf56b67715307de0bab9ad7613f5554e32b",
-    "src/sim/view.js": "c11f06ace1caac24b129f8ad0140476ded07436fd7babbcb2e3177c2e4062f65",
+    "src/sim/view.js": "65611266d8b301b8bdd458cf541a5f35316af02b2d860bac0d4eeb79a2ca0ed7",
     "src/sim/voice-pack-data.js": "75e023283618484c343c5c966c97f43714f1933d1e45b724bd99490d8704aa2b",
     "src/sim/voice-pack.js": "678de407697793780d0a6a418a067ad7828abf75f09b1c5dd9a044d8f8ddc6a5",
     "src/sim/voices/README.md": "43124eea2a696894b360a634956f803bc7ed0692b6387f866aa4dd5fbfccc111",
@@ -81,6 +81,7 @@
     "vendor/three/examples/jsm/controls/OrbitControls.js": "80efaadea4f8a636a65fb0bd08bfef62f3d93a0bb94e2e7500f23176c5c07f4e",
     "vendor/three/examples/jsm/environments/RoomEnvironment.js": "85869bdd22f7cf0b22e68dcefe6cb710480af0f5c901a76f7a7764fd07fc8014",
     "vendor/three/examples/jsm/loaders/GLTFLoader.js": "45139faddd5aaf48ed2d62203d976e5cbd703db1a592de40527f9f6cf58abd44",
-    "vendor/three/examples/jsm/utils/BufferGeometryUtils.js": "c25b7930e570e9ec56173cd3b866ec8d2e10016630db3937efb439daf1cedbf6"
+    "vendor/three/examples/jsm/utils/BufferGeometryUtils.js": "c25b7930e570e9ec56173cd3b866ec8d2e10016630db3937efb439daf1cedbf6",
+    "src/sim/stadium-detail.js": "a1bcdf6b809aa215f292e135f1b62e947c678e72422c6187a30a3e8f754723cb"
   }
 }

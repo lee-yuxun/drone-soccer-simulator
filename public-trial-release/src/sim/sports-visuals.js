@@ -65,10 +65,37 @@ function turfTexture() {
   map.wrapS=map.wrapT=T.RepeatWrapping;map.repeat.set(2,5);map.anisotropy=2;
   return map;
 }
-export function dressSportsCourt(arena, field) {
+// Only the ordinary flight and match arenas need the takeoff line. Fun
+// scoring and alternating-gate courses stay free of goal-area guides.
+export const showsTakeoffLine = mode => ['free','match','lan'].includes(mode);
+// The standard court uses the same original turf surface as alternating gates.
+// Stadium scenery is independent of this ground treatment.
+export const usesSharedCourt = (mode, field) =>
+  !field.obstacleCourse && ['free','match','lan','relay','brush'].includes(mode);
+export function dressSharedCourt(arena, mode) {
+  setSportsTakeoffMarkings(arena.getObjectByName('Court and markings'), mode);
+}
+export function setSportsTakeoffMarkings(floor, mode) {
+  for (const mesh of floor.children) {
+    if (mesh.name==='Goal zone line') mesh.visible=showsTakeoffLine(mode);
+    if (mesh.name==='Takeoff area edge') mesh.visible=false;
+    if (mesh.name==='Takeoff line') {
+      mesh.visible=showsTakeoffLine(mode);
+      // A single high-contrast bar per end, not the two side guides behind
+      // the goal. Raise it just above the turf to remain legible at low angles.
+      mesh.scale.set(2.6,1,1.15);
+      mesh.position.y=.012;
+      if (!mesh.material.isMeshBasicMaterial) mesh.material=new T.MeshBasicMaterial({
+        color:0xf5ffe9, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-2
+      });
+    }
+  }
+}
+export function dressSportsCourt(arena, field, mode) {
   const floor=arena.getObjectByName('Court and markings');
   const turf=turfTexture();
   let ownsTexture=false;
+  setSportsTakeoffMarkings(floor, mode);
   for(const mesh of floor.children) {
     if(mesh.name==='Turf'||mesh.name==='Turf strip'){
       const mat=mesh.material;
@@ -77,18 +104,9 @@ export function dressSportsCourt(arena, field) {
       if(!ownsTexture){mat.userData.courseOwnedTexture=true;ownsTexture=true;}
       mat.needsUpdate=true;
     }
-    if(['Halfway line','Goal zone line','Touch line','End line','Centre circle'].includes(mesh.name))
+    if(['Halfway line','Touch line','End line','Centre circle'].includes(mesh.name))
       mesh.material.color.setHex(0xe9f8e8);
   }
-  // Team-coloured apron bands sit beyond the painted touch/end lines.
-  const apron=new T.Group();apron.name='Sports court apron';
-  const colors=[0xd95448,0x477fdf];
-  for(const side of [-1,1]){
-    const material=sportsMaterial(colors[side>0?1:0],.66);
-    const markerX=side*(field.length/2+.18);
-    batch(apron,[[markerX,-.004,0,.19,.018,field.width-.04],
-      [side*field.length/4,-.004,field.width/2+.18,field.length/2-.12,.018,.19],
-      [side*field.length/4,-.004,-field.width/2-.18,field.length/2-.12,.018,.19]],material);
-  }
-  arena.add(apron);
+  // No coloured floor overlays: only neutral regulation markings remain.
+
 }

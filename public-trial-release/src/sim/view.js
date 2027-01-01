@@ -5,7 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { arenaDimensions, createArena, createDrone } from '../models.js';
 import { angleDelta } from './flight.js';
 import { createGoalDisplay } from './goal-display.js';
-import { createSportsVenue, dressSportsCourt } from './sports-visuals.js';
+import { createSportsVenue, dressSportsCourt, dressSharedCourt, usesSharedCourt, showsTakeoffLine } from './sports-visuals.js';
+import { createTurfSurface } from './stadium-detail.js';
 import { createCourseHall, buildCourseVisuals, updateCourseVisuals } from './obstacle-visuals.js';
 
 const vector = (x, y, z) => new T.Vector3(x, y, z);
@@ -25,7 +26,7 @@ function disposeObject(object) {
   });
   geometries.forEach(geometry => { if (geometry !== guide) geometry.dispose(); });
   surfaces.forEach(surface => {
-    if (surface.userData.courseOwnedTexture) surface.map?.dispose();
+    if (surface.userData.courseOwnedTexture || surface.userData.courtOwnedTexture) surface.map?.dispose();
     surface.dispose();
   });
 }
@@ -305,7 +306,8 @@ export function createView(container) {
 
   function changeField(state, practice) {
     const sports=['free','training','match','lan','brush'].includes(state.mode) && !state.field.obstacleCourse;
-    const id = JSON.stringify([state.field, state.goals, practice?.cones ?? [], sports]);
+    const sharedCourt=usesSharedCourt(state.mode,state.field);
+    const id = JSON.stringify([state.field, state.goals, practice?.cones ?? [], sports, sharedCourt, showsTakeoffLine(state.mode)]);
     if (id === fieldId) return;
     fieldId = id;
     physicalField = state.field;
@@ -329,7 +331,12 @@ export function createView(container) {
     addFilteredNet(arena, dims);
     // Dedicated racing hall: eliminate soccer net/posts/bleachers from the
     // course camera. Boundary still marked on the training floor.
-    if(sports) dressSportsCourt(arena,state.field);
+    if(sharedCourt) dressSharedCourt(arena,state.mode);
+    else if(sports) dressSportsCourt(arena,state.field,state.mode);
+    if(!racing) {
+      const surface=createTurfSurface(T,state.field);
+      surface.name='Detailed turf'; surface.material.userData.courtOwnedTexture=true; arena.add(surface);
+    }
     if(racing){
       arena.getObjectByName('Inflatable frame').visible=false;
       arena.getObjectByName('Safety net and zip doors').visible=false;

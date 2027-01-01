@@ -102,7 +102,7 @@ export function createArena(scene, dimensions = arenaDimensions, { meshNet = tru
     box(floor, 'Turf strip', surface, -length / 2 + (stripe + .5) * stripeWidth, -.0015, 0, stripeWidth, .003, width);
   }
   const paint = material(0xe5edd9, .85);
-  const takeoffPaint = [material(0xff9185, .83), material(0x90bbff, .83)];
+  const takeoffPaint = [paint, paint];
   const { depth: launchDepth, span: launchSpan } = takeoffArea;
   for (const side of [-1, 1]) {
     box(floor, 'End line', paint, side * (length / 2 - .02), .003, 0, .025, .001, width - .04);
