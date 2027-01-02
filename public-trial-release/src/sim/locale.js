@@ -11,7 +11,7 @@ export const voicePhrases = Object.freeze({
   en: {goal:'Goal!', goalHome:'Goal! Return to your own half.', returned:'Back in your own half. You can attack again.', foul:'Foul! Watch the rules!', striker:'Striker selected.', defender:'Defender selected.', support:'Support selected.', left:'Left wing selected.', right:'Right wing selected.', sweeper:'Sweeper selected.', spectator:'Spectator selected.'},
   vi: {goal:'Vào!', goalHome:'Vào! Hãy về nửa sân nhà.', returned:'Đã về nửa sân nhà. Có thể tấn công lại.', foul:'Phạm lỗi! Hãy chú ý luật thi đấu!', striker:'Đã chọn tiền đạo.', defender:'Đã chọn hậu vệ.', support:'Đã chọn hỗ trợ.', left:'Đã chọn cánh trái.', right:'Đã chọn cánh phải.', sweeper:'Đã chọn hậu vệ quét.', spectator:'Đã chọn quan sát.'}
 });
-const voiceTags = {'zh-TW': /^zh[-_]tw(?:$|[-_])/i, 'nan-TW': /^(nan(?:$|[-_])|zh[-_]nan(?:$|[-_]))/i, en:/^en(?:$|[-_])/i, vi:/^vi(?:$|[-_])/i};
+const voiceTags = {'zh-TW': /^(?:zh|cmn)[-_]tw(?:$|[-_])/i, 'nan-TW': /^(nan(?:$|[-_])|zh[-_]nan(?:$|[-_]))/i, en:/^en(?:$|[-_])/i, vi:/^vi(?:$|[-_])/i};
 export function pickLocalVoice(voices, lang) {
   const pattern = voiceTags[lang];
   if (!pattern || !Array.isArray(voices)) return null;
@@ -34,12 +34,32 @@ export function pickGoogleEnglishVoice(voices){
   return english.find(v=>/^Google.*English.*Female/i.test(v.name))
     ??english.find(v=>/^Google US English$/i.test(v.name))??null;
 }
+// Browser-provided Google Taiwan Mandarin, when available. The Web Speech
+// API does not expose reliable gender metadata; prefer explicitly female
+// entries and reject voices explicitly identified as male.
+export function pickGoogleMandarinVoice(voices){
+  if(!Array.isArray(voices))return null;
+  const candidates=voices.filter(v=>voiceTags['zh-TW'].test(String(v.lang))&&
+    /^Google(?:\s|[-–])/i.test(String(v.name))&&v.gender!=='male'&&
+    !/\bmale\b|男聲|男声|男性/i.test(String(v.name)));
+  return candidates.find(v=>v.gender==='female'||/\bfemale\b|女聲|女声|女性/i.test(String(v.name)))
+    ??candidates.find(v=>/^Google\s+(?:國語|国语|中文|Mandarin|Chinese)/i.test(String(v.name)))??null;
+}
+const voiceUiTranslations={
+  '國語：Google 語音可用':{en:'Mandarin: Google voice available',vi:'Quan thoại: có giọng Google'},
+  '國語：使用裝置臺灣女聲（非 Google）':{en:'Mandarin: device Taiwan female voice (not Google)',vi:'Quan thoại: giọng nữ Đài Loan trên thiết bị (không phải Google)'},
+  '國語：此裝置未提供可辨識女聲，使用提示音與文字。':{en:'Mandarin: no recognized female voice; using sound and text.',vi:'Quan thoại: không có giọng nữ phù hợp; dùng âm báo và văn bản.'},
+  '國語與英文優先使用瀏覽器提供的 Google 語音（可能需要連網）。國語無 Google 時使用可辨識的臺灣女聲；若無可用女聲則僅提示音與文字。':{
+    en:'Mandarin and English prefer the browser’s Google voice (may need internet). Mandarin falls back to a recognized Taiwan female device voice, or sound and text.',
+    vi:'Quan thoại và tiếng Anh ưu tiên giọng Google của trình duyệt (có thể cần mạng). Quan thoại dùng giọng nữ Đài Loan trên thiết bị nếu không có Google; nếu không có thì dùng âm báo và văn bản.'
+  }
+};
 const energeticCues=new Set(['goal','goalHome','returned','foul','striker','defender','support','left','right','sweeper','spectator']);
 export function translateText(value, lang = 'zh-Hant') {
   const raw = String(value ?? '');
   if (!Object.hasOwn(uiLanguages, lang) || lang === 'zh-Hant' || !raw.trim()) return raw;
   const text = raw.trim();
-  let translated = Object.hasOwn(uiStrings, text) ? uiStrings[text][lang] : null;
+  let translated = voiceUiTranslations[text]?.[lang] ?? (Object.hasOwn(uiStrings, text) ? uiStrings[text][lang] : null);
   // Dynamic text: translate known fragments only; preserve the user's chosen team names.
   if (!translated) {
     const rules = [
@@ -114,7 +134,11 @@ export function createVoiceCue(settings, { speech = globalThis.speechSynthesis, 
   let lastId = '', lastType = '', lastAt = 0, generation=0;
   const voices=()=>{try{return speech?.getVoices()??[];}catch{return [];}};
   const preferredEnglish=()=>pickGoogleEnglishVoice(voices())??pickFemaleLocalVoice(voices(),'en');
-  const local = () => {try {return pickLocalVoice(speech?.getVoices()??[],lang);}catch{return null;}};
+  const mandarinVoice=()=>pickGoogleMandarinVoice(voices())??pickFemaleLocalVoice(voices(),'zh-TW');
+  const prepareLanguage=language=>language==='zh-TW'?Promise.resolve(Boolean(mandarinVoice())):sprite.prepare(language);
+  // Prime Chrome's asynchronously populated voice list before the first cue.
+  voices();
+  const local = () => {try {return lang==='zh-TW'?mandarinVoice():pickLocalVoice(voices(),lang);}catch{return null;}};
   function cue(type,id,{preview=false,onFallback}={}) {
     const phrase=voicePhrases[lang]?.[type], voice=local(), now=Date.now();
     if (!phrase || settings.muted || Number(settings.volume)<=0 || Number(settings.effects)<=0) return false;
@@ -137,6 +161,16 @@ export function createVoiceCue(settings, { speech = globalThis.speechSynthesis, 
         speech.speak(utterance);return true;
       }catch{return false;}
     };
+    // Never use the eSpeak Mandarin sprite or an unspecified system voice:
+    // both may sound robotic or male. Only fixed game phrases reach Web Speech.
+    if(capturedLang==='zh-TW'){
+      const google=pickGoogleMandarinVoice(voices());
+      const device=pickFemaleLocalVoice(voices(),'zh-TW');
+      const female=device===google?null:device;
+      const fallback=()=>{if(valid()&&!speak(female,fallbackEffect))fallbackEffect();};
+      if(speak(google,fallback)||speak(female,fallbackEffect))return commit();
+      return false; // caller supplies the normal sound effect and on-screen cue
+    }
     const playSprite=()=>{
       if(!valid()||!sprite.play(capturedLang,type,volume))return false;
       try{speech?.cancel();}catch{}
@@ -173,16 +207,27 @@ export function createVoiceCue(settings, { speech = globalThis.speechSynthesis, 
   return {
     cue, local,
     async preview(type='goal'){
-      const chosen=lang, loading=sprite.prepare(chosen);
+      const chosen=lang;
+      if(chosen==='zh-TW'){
+        if(!mandarinVoice()&&speech?.addEventListener){
+          await new Promise(resolve=>{
+            const done=()=>{clearTimeout(timer);speech.removeEventListener?.('voiceschanged',done);resolve();};
+            const timer=setTimeout(done,1200);speech.addEventListener('voiceschanged',done,{once:true});
+          });
+        }
+        return chosen===lang?cue(type,undefined,{preview:true}):false;
+      }
+      const loading=prepareLanguage(chosen);
       // Chrome's online/installed voice must start in the trusted click.
       if(chosen==='en'&&preferredEnglish())return cue(type,undefined,{preview:true});
       await loading;if(chosen!==lang)return false;
       return cue(type,undefined,{preview:true});
     },
     get language(){return lang;},
-    prepare(){return sprite.prepare(lang);},
-    packState(){return sprite.state(lang);},
-    setLanguage(value){if(!Object.hasOwn(voiceLanguages,value))return;generation++;lastId=lastType='';lastAt=0;lang=value;safeWrite(storage,'voice-language',value);sprite.stop();try{speech?.cancel();}catch{} if(lang!=='off')sprite.prepare(lang);},
+    prepare(){return prepareLanguage(lang);},
+    packState(){return lang==='zh-TW'?'browser':sprite.state(lang);},
+    mandarinVoiceKind(){return pickGoogleMandarinVoice(voices())?'google':pickFemaleLocalVoice(voices(),'zh-TW')?'device':'unavailable';},
+    setLanguage(value){if(!Object.hasOwn(voiceLanguages,value))return;generation++;lastId=lastType='';lastAt=0;lang=value;safeWrite(storage,'voice-language',value);sprite.stop();try{speech?.cancel();}catch{} if(lang!=='off')prepareLanguage(lang);},
     watch(callback){sprite.watch(callback);speech?.addEventListener?.('voiceschanged',callback);},
     stop(){generation++;sprite.stop();try{speech?.cancel();}catch{}},
   };
@@ -266,12 +311,17 @@ export function createLocale({ doc = globalThis.document, storage } = {}) {
     const voiceLabel=el('label','語音提示語言 ');
     const choice=select('sim-voice-language',voiceLanguages,voice.language);
     voiceLabel.append(choice);
-    const detail=el('small','英文優先使用 Google 女聲（須連網）；離線時使用裝置語音或內建素材。台語使用內建離線語音。');
+    const detail=el('small','國語與英文優先使用瀏覽器提供的 Google 語音（可能需要連網）。國語無 Google 時使用可辨識的臺灣女聲；若無可用女聲則僅提示音與文字。');
     const status=el('p');status.setAttribute('role','status');
     const preview=el('button','試聽語音');preview.type='button';
     panel.append(voiceLabel,detail,status,preview);media.append(panel);
     function updateStatus(){
       const state=voice.packState();
+      if(voice.language==='zh-TW'){
+        const kind=voice.mandarinVoiceKind();
+        setText(status,kind==='google'?'國語：Google 語音可用':kind==='device'?'國語：使用裝置臺灣女聲（非 Google）':'國語：此裝置未提供可辨識女聲，使用提示音與文字。');
+        return;
+      }
       setText(status,voice.language==='off'?'語音提示關閉':state==='ready'?'已載入離線語音素材・AI 合成':
         state==='loading'?'語音素材待載入':state==='failed'?'語音素材讀取失敗，改用本機語音或提示音及文字。':
         voice.local()?'本機語音可用':'離線語音素材未載入，使用本機語音或文字提示。');
